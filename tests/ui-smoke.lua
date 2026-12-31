@@ -92,6 +92,22 @@ pg:cancel()
 assert(pg:isCancelled(), "cancel sets the flag")
 pg:resume()
 assert(not pg:isCancelled(), "resume clears the flag")
+-- the prompt when a selection is over the page limit, and the start screen with the limits together
+do
+    wv.settings:saveSetting("max_pages", 20)
+    wv:download(page, groups)
+    local dialog = shown[#shown]
+    assert(dialog.title:find("your limit is 20 pages", 1, true), "page limit prompt")
+    local bb = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Blitbuffer.TYPE_BBRGB32)
+    bb:fill(Blitbuffer.COLOR_WHITE)
+    dialog:paintTo(bb, 0, 0)
+    bb:writePNG(outdir .. "/ui-page-limit.png")
+    wv.settings:saveSetting("images", true)
+    wv:showHome()
+    shot("8-home-with-photo-limits")
+    print("ok   painted page limit prompt and the start screen")
+end
+
 -- the dialog after a download with failures
 wv:showFailure('Saved "Kraków" with 41 pages.\nNot downloaded (2): Wieliczka, Tarnów\n5 photos could not be downloaded.\nReason: rate limit (HTTP 429)', {
     retry = function() end, open = function() end, delete = function() end,

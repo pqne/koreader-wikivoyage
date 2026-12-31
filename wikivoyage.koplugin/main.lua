@@ -263,22 +263,17 @@ function Wikivoyage:viewHome()
         })
     end
     table.insert(items, {
-        text = T(_("Cover shape: %1"), self:coverRatio() and _("fits this screen") or _("classic (2:3)")),
+        text = T(_("Pages per download: %1"), self:maxPages()),
         callback = function()
-            self.settings:saveSetting("cover_shape", self:coverRatio() and "classic" or "screen")
+            self.settings:saveSetting("max_pages", next_choice(MAX_PAGES_CHOICES, self:maxPages()))
             self.settings:flush()
             self:viewHome()
         end,
     })
     table.insert(items, {
-        text = T(_("Most pages per download: %1"), self:maxPages()),
+        text = T(_("Cover shape: %1"), self:coverRatio() and _("fits this screen") or _("classic (2:3)")),
         callback = function()
-            local current = self:maxPages()
-            local nextv = MAX_PAGES_CHOICES[1]
-            for i, v in ipairs(MAX_PAGES_CHOICES) do
-                if v == current then nextv = MAX_PAGES_CHOICES[i % #MAX_PAGES_CHOICES + 1] end
-            end
-            self.settings:saveSetting("max_pages", nextv)
+            self.settings:saveSetting("cover_shape", self:coverRatio() and "classic" or "screen")
             self.settings:flush()
             self:viewHome()
         end,
@@ -558,33 +553,53 @@ end
 
 -- Download ----------------------------------------------------------------------------------------
 
+-- The first `limit` titles of the groups, in order.
+local function cut_groups(groups, limit)
+    local cut, left = {}, limit
+    for _, g in ipairs(groups) do
+        if left <= 0 then break end
+        local titles = {}
+        for i = 1, math.min(left, #g.titles) do titles[i] = g.titles[i] end
+        left = left - #titles
+        cut[#cut + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, titles = titles }
+    end
+    return cut
+end
+
 function Wikivoyage:download(page, groups)
-    local limit = self:maxPages() - 1
-    local note = ""
-    if #flatten(groups) > limit then
-        local cut, left = {}, limit
-        for _, g in ipairs(groups) do
-            if left <= 0 then break end
-            local titles = {}
-            for i = 1, math.min(left, #g.titles) do titles[i] = g.titles[i] end
-            left = left - #titles
-            cut[#cut + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, titles = titles }
-        end
-        groups = cut
-        note = T(_("\n(Limited to %1 pages, see the setting “Most pages per download”.)"), self:maxPages())
+    local function start(chosen)
+        self:withNetwork(function() self:runDownload(page, chosen) end)
     end
     local count = #flatten(groups)
-    local start = function()
-        self:withNetwork(function() self:runDownload(page, groups) end)
-    end
-    if count >= 5 then
+    if count + 1 > self:maxPages() then
+        -- over the user's limit: ask once, like for photos
+        local dialog
+        local function choose(chosen)
+            return function()
+                UIManager:close(dialog)
+                start(chosen)
+            end
+        end
+        dialog = ButtonDialog:new{
+            title = T(_("This selection has %1 pages, but your limit is %2 pages per download.\n\nDownload all %1 pages? The limit can be changed on the Wikivoyage start screen."),
+                count + 1, self:maxPages()),
+            buttons = {
+                {
+                    { text = T(_("Only %1"), self:maxPages()), callback = choose(cut_groups(groups, self:maxPages() - 1)) },
+                    { text = T(_("All %1"), count + 1), callback = choose(groups) },
+                },
+                { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
+            },
+        }
+        UIManager:show(dialog)
+    elseif count >= 5 then
         UIManager:show(ConfirmBox:new{
-            text = T(_("Download “%1” and %2 more pages into one EPUB?%3\n\nThis takes about a second per page."), page.title, count, note),
+            text = T(_("Download “%1” and %2 more pages into one EPUB?"), page.title, count),
             ok_text = _("Download"),
-            ok_callback = start,
+            ok_callback = function() start(groups) end,
         })
     else
-        start()
+        start(groups)
     end
 end
 

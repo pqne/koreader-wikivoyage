@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1
+- A selection with more pages than the page limit is no longer cut silently: a dialog offers only the first N, all of them, or cancel. The setting is called "Pages per download" and sits next to the photo limits on the start screen.
+
 ## 0.5.0
 - Photo limits are settings (photos per page and per book, on the start screen when photos are on). When they would leave photos out, the download asks once: only the first N or all of them. Photos left out are reported.
 - The cover follows the screen's shape (3:4 screens get a 600x800 cover); the setting "Cover shape" switches back to the classic 2:3.
