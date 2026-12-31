@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1
+- Fix: photos of the later sections of a big page (Do, Eat, ...) were missing because a page was limited to its first 10 photos; the limit is now 40 distinct photos per page and 400 per book.
+
 ## 0.4.0
 - Fix: a second download from the same page view, or going back to a page after a download, failed with "attempt to index local 'html'" and could take KOReader down. Errors in menu actions are now caught and shown instead of crashing KOReader.
 - After a download with failures you get a dialog: Retry now (fetches only what is missing, nothing is downloaded twice), Open anyway, Keep or Delete; the reason (for example rate limit, HTTP 429) is shown. A build error can be retried the same way.

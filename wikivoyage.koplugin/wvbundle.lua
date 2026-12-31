@@ -39,10 +39,11 @@ function Bundle:resolve(title)
 end
 
 -- Cleans every page and rewrites its links. opts.images: keep images (collected in self.images),
--- opts.max_images_per_page (default 10).
+-- opts.max_images_per_page (default 40, distinct images), opts.max_images_total (default 400).
 function Bundle:finalize(opts)
     opts = opts or {}
-    local max_images = opts.max_images_per_page or 10
+    local max_images = opts.max_images_per_page or 40
+    local max_total = opts.max_images_total or 400
     for _, page in ipairs(self.pages) do
         local html = Html.clean(page.html, { images = opts.images })
         html = Html.rewrite_links(html, {
@@ -51,12 +52,12 @@ function Bundle:finalize(opts)
             resolve = function(title) return self:resolve(title) end,
         })
         if opts.images then
-            local count = 0
+            local count, seen = 0, {}
             html = Html.collect_images(html, self.lang, {
                 add = function(src, ext, _, _, file, fallback)
                     local img = self.image_by_src[src]
                     if not img then
-                        if count >= max_images then return nil end
+                        if count >= max_images or #self.images >= max_total then return nil end
                         local n = #self.images + 1
                         img = {
                             path = string.format("images/img%05d.%s", n, ext),
@@ -68,7 +69,10 @@ function Bundle:finalize(opts)
                         self.images[n] = img
                         self.image_by_src[src] = img
                     end
-                    count = count + 1
+                    if not seen[img.path] then -- the same photo twice on a page counts once
+                        seen[img.path] = true
+                        count = count + 1
+                    end
                     return img.path
                 end,
             })
