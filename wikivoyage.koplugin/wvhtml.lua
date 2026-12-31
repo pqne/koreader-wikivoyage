@@ -303,6 +303,8 @@ function Html.collect_images(html, lang, registry)
         ext = ext and ext:lower()
         if not ext or not IMAGE_EXT[ext] then return "" end
         -- Wikimedia thumbnails come in fixed widths; fetch the 500 px one, the CSS shows it at the full text width.
+        -- The size the page itself uses stays as the fallback (it is usually cached on the server and not rate limited).
+        local original = src
         if src:find("/thumb/", 1, true) then
             src = src:gsub("/(%d+)px%-", function(px)
                 if tonumber(px) < Html.PHOTO_WIDTH then return "/" .. Html.PHOTO_WIDTH .. "px-" end
@@ -310,7 +312,7 @@ function Html.collect_images(html, lang, registry)
         end
         local file = tag:match('%sdata%-file="([^"]*)"')
         file = file and Html.decode_entities(file)
-        local path = registry.add(src, ext, width, height, file)
+        local path = registry.add(src, ext, width, height, file, original ~= src and original or nil)
         if not path then return "" end
         -- A very tall photo would fill the page and push its caption onto the next one: narrow it just enough
         -- (the figure is 80% of the text width, the photo is shown at 100% of the figure unless it is narrowed here).

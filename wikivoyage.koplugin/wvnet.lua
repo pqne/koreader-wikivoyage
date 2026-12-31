@@ -14,7 +14,7 @@ function Net.get(url, timeout, maxtime)
 
     socketutil:set_timeout(timeout or 15, maxtime or 60)
     local code, headers, status, content
-    for attempt = 1, 2 do
+    for attempt = 1, 3 do
         local sink = {}
         local request = {
             url = url,
@@ -24,8 +24,8 @@ function Net.get(url, timeout, maxtime)
         }
         code, headers, status = socket.skip(1, http.request(request))
         content = table.concat(sink)
-        if code == 429 and attempt < 2 then
-            local retry_after = math.min(tonumber(headers and headers["retry-after"]) or 2, 20)
+        if (code == 429 or code == 503) and attempt < 3 then
+            local retry_after = math.min(tonumber(headers and headers["retry-after"]) or (3 * attempt), 30)
             logger.warn("wikivoyage: HTTP 429, retrying after", retry_after, "s")
             ffiutil.sleep(retry_after)
         else
@@ -35,18 +35,19 @@ function Net.get(url, timeout, maxtime)
     socketutil:reset_timeout()
 
     if code == socketutil.TIMEOUT_CODE or code == socketutil.SSL_HANDSHAKE_CODE or code == socketutil.SINK_TIMEOUT_CODE then
-        return false, "Timeout"
+        return false, "timeout"
     end
     if headers == nil then
         logger.warn("wikivoyage: no HTTP headers:", status or code or "network unreachable")
-        return false, "Network or server unavailable"
+        return false, "network or server unavailable"
     end
     if not code or code < 200 or code > 299 then
         logger.warn("wikivoyage: HTTP status", status or code, url)
-        return false, "Server error " .. tostring(code)
+        if code == 429 then return false, "rate limit (HTTP 429)" end
+        return false, "server error " .. tostring(code)
     end
     if headers["content-length"] and #content ~= tonumber(headers["content-length"]) then
-        return false, "Incomplete download"
+        return false, "incomplete download"
     end
     return true, content
 end
@@ -93,11 +94,12 @@ function Net.search(lang, text)
     return Api.parse_search(t)
 end
 
--- Returns image bytes as a string or nil (usable as a "simple string" subprocess result).
+-- Returns the image bytes, or nil and the reason.
 function Net.fetch_image(url)
     local ok, body = Net.get(url, 15, 60)
     if ok then return body end
-    return nil
+    return nil, body
 end
+
 
 return Net

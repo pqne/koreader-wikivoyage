@@ -94,13 +94,24 @@ local function fetch_lead(lang, title, trap)
     if completed and type(data) == "string" and data ~= "" then return data end
 end
 
-local function fetch_image(src, trap)
+local ERR_PREFIX = "\0ERR:"
+
+-- Returns the image bytes | nil, reason | nil, nil, true when cancelled. Tries the 500 px thumbnail first and, if that fails,
+-- the size the page itself shows (fallback).
+local function fetch_image(src, fallback, trap)
     local completed, data = Trapper:dismissableRunInSubprocess(function()
-        return Net.fetch_image(src)
+        local body, err = Net.fetch_image(src)
+        if not body and fallback then
+            body = Net.fetch_image(fallback)
+        end
+        return body or (ERR_PREFIX .. tostring(err))
     end, trap or Trapper.current_widget, true)
-    if not completed then return nil, true end
-    if type(data) == "string" and data ~= "" then return data end
-    return nil
+    if not completed then return nil, nil, true end
+    if type(data) == "string" and data ~= "" then
+        if data:sub(1, #ERR_PREFIX) == ERR_PREFIX then return nil, data:sub(#ERR_PREFIX + 1) end
+        return data
+    end
+    return nil, "no data"
 end
 
 local LANGUAGE_NAMES = {
@@ -140,6 +151,12 @@ local function plugin_version()
     if ok and type(meta) == "table" and meta.version then return "v" .. tostring(meta.version) end
 end
 
+local function shallow_copy(t)
+    local c = {}
+    for k, v in pairs(t) do c[k] = v end
+    return c
+end
+
 -- Progress reporting used when the caller brings no progress dialog (the tests): text only, through Trapper:info.
 local TextProgress = {}
 TextProgress.__index = TextProgress
@@ -162,11 +179,13 @@ end
 function Download.run(root, groups, opts)
     local lang = opts.lang
     local bundle = Bundle.new(lang)
-    bundle:add(root, root.title)
+    bundle:add(shallow_copy(root), root.title) -- a copy: finalizing frees page.html, but the page view (and a retry) still needs it
 
-    local titles, group_of, descs = {}, {}, {}
+    local cache = opts.cache or { pages = {}, images = {} } -- survives a retry: what was fetched is not fetched again
+    local titles, group_of, descs, off_cover = {}, {}, {}, {}
     for _, g in ipairs(groups) do
         if g.desc and #g.titles > 0 then descs[#descs + 1] = g.desc end
+        if g.on_cover == false then off_cover[g.label] = true end
         for _, t in ipairs(g.titles) do
             titles[#titles + 1] = t
             group_of[t] = g.label
@@ -175,13 +194,32 @@ function Download.run(root, groups, opts)
 
     local progress = opts.progress or TextProgress.new()
     local trap = opts.progress -- the dialog doubles as the trap widget of the requests
-    local failed_pages = {}
+    local failed_pages, reasons = {}, {}
     local total = #titles
-    progress:setTotal(total + 3) -- the pages, then processing, cover and building; the photos are added once known
+    -- The bar is 100 units from the start and never moves backwards: with photos the pages are the first half and the photos
+    -- (their number is only known after the pages are in) the next 40; without photos the pages take most of it.
+    local PAGES, PROCESS, PHOTOS, COVER, BUILD
+    if opts.images then
+        PAGES, PROCESS, PHOTOS, COVER, BUILD = 50, 2, 40, 3, 5
+    else
+        PAGES, PROCESS, PHOTOS, COVER, BUILD = 85, 3, 0, 5, 7
+    end
+    progress:setTotal(PAGES + PROCESS + PHOTOS + COVER + BUILD)
+    local spent = 0
+    local function spend(units) -- advance by units, remembering what has been used of the current share
+        spent = spent + units
+        progress:advance(units)
+    end
     for i, title in ipairs(titles) do
         if not progress:setLabel(T(_("Page %1 / %2: %3"), i, total, title)) then return nil end
-        local page, err = Download.fetch_page(lang, title, nil, trap)
-        release(trap)
+        local page, err
+        if cache.pages[title] then
+            page = shallow_copy(cache.pages[title])
+        else
+            page, err = Download.fetch_page(lang, title, nil, trap)
+            release(trap)
+            if page then cache.pages[title] = shallow_copy(page) end
+        end
         if page then
             if bundle:add(page, title) then page.group = group_of[title] end
         elseif err == nil then
@@ -189,18 +227,20 @@ function Download.run(root, groups, opts)
         else
             logger.warn("wikivoyage: failed to fetch", title, err)
             failed_pages[#failed_pages + 1] = title
+            reasons[err] = true
         end
         if progress:isCancelled() then return nil end
-        progress:advance()
+        spend(PAGES / total)
     end
+    spend(PAGES - spent) -- nothing to fetch, or a rounding rest: the pages' share is complete now
 
     if not progress:setLabel(_("Processing pages…")) then return nil end
     bundle:finalize({ images = opts.images })
-    progress:advance()
+    spend(PROCESS)
+    spent = 0
 
     local failed_images = {}
     local n_images = #bundle.images
-    progress:addTotal(n_images)
     local function skip_rest(from)
         if Trapper:confirm(_("Download interrupted.\nCreate the book without the remaining photos?"), _("Cancel"), _("Create")) then
             for j = from, n_images do failed_images[bundle.images[j].path] = true end
@@ -214,8 +254,12 @@ function Download.run(root, groups, opts)
             if skip_rest(i) then break end
             return nil
         end
-        local data, cancelled = fetch_image(img.src, trap)
-        release(trap)
+        local data, reason, cancelled = cache.images[img.src], nil, nil
+        if not data then
+            data, reason, cancelled = fetch_image(img.src, img.fallback, trap)
+            release(trap)
+            if data then cache.images[img.src] = data end
+        end
         if data then
             img.data = data
         elseif cancelled or progress:isCancelled() then
@@ -223,9 +267,11 @@ function Download.run(root, groups, opts)
             return nil
         else
             failed_images[img.path] = true
+            reasons[reason or "unknown"] = true
         end
-        progress:advance()
+        spend(PHOTOS / n_images)
     end
+    spend(PHOTOS - spent) -- no photos found, skipped ones, a rounding rest
     bundle:drop_images(failed_images)
 
     if not progress:setLabel(_("Creating cover…")) then return nil end
@@ -233,21 +279,25 @@ function Download.run(root, groups, opts)
     local book_title = T(_("Wikivoyage %1"), root.title)
     local group_labels, seen_group = {}, {}
     for _, p in ipairs(bundle.pages) do
-        if p.group and not seen_group[p.group] then
+        if p.group and not seen_group[p.group] and not off_cover[p.group] then
             seen_group[p.group] = true
             group_labels[#group_labels + 1] = p.group
         end
     end
+    if cache.lead == nil then
+        cache.lead = fetch_lead(lang, root.title, trap) or false
+        release(trap)
+    end
+    local lead = cache.lead or nil
     local cover = Cover.render({
         title = root.title,
         lines = group_labels,
         footer = lang == "en" and "Wikivoyage" or ("Wikivoyage · " .. lang:upper()),
-        photo = fetch_lead(lang, root.title, trap),
+        photo = lead,
         tmp = opts.dir .. "/.wikivoyage-cover.tmp.jpg",
     })
-    release(trap)
     if progress:isCancelled() then return nil end
-    progress:advance()
+    progress:advance(COVER)
 
     if not progress:setLabel(_("Building EPUB…")) then return nil end
     local pages_text = T(N_("%1 page", "%1 pages", #bundle.pages), #bundle.pages)
@@ -288,16 +338,21 @@ function Download.run(root, groups, opts)
     local path = opts.dir .. "/" .. filename
     local ok, err = Epub.write(files, path, require("ffi/archiver"))
     if not ok then return nil, err end
-    progress:advance()
+    progress:advance(BUILD)
     progress:setLabel(_("Done"))
 
     local n_failed_images = 0
     for _k in pairs(failed_images) do n_failed_images = n_failed_images + 1 end
+    local reason_list = {}
+    for r in pairs(reasons) do reason_list[#reason_list + 1] = r end
+    table.sort(reason_list)
     return path, {
         pages = #bundle.pages,
         failed_pages = failed_pages,
         images = n_images - n_failed_images,
         failed_images = n_failed_images,
+        reasons = reason_list,
+        cache = cache,
     }
 end
 

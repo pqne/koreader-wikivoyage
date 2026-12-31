@@ -92,4 +92,16 @@ pg:cancel()
 assert(pg:isCancelled(), "cancel sets the flag")
 pg:resume()
 assert(not pg:isCancelled(), "resume clears the flag")
+-- the dialog after a download with failures
+wv:showFailure('Saved "Kraków" with 41 pages.\nNot downloaded (2): Wieliczka, Tarnów\n5 photos could not be downloaded.\nReason: rate limit (HTTP 429)', {
+    retry = function() end, open = function() end, delete = function() end,
+})
+do
+    local dialog = shown[#shown]
+    local bb = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Blitbuffer.TYPE_BBRGB32)
+    bb:fill(Blitbuffer.COLOR_WHITE)
+    dialog:paintTo(bb, 0, 0)
+    bb:writePNG(outdir .. "/ui-failure.png")
+    print("ok   painted failure dialog")
+end
 print("done")

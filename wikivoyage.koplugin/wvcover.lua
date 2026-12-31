@@ -15,7 +15,8 @@ local Cover = {}
 local W, H = 600, 900
 local MARGIN = 44
 local PHOTO_HEIGHTS = { 600, 570, 540, 500, 470 } -- square first
-local TITLE_MIN = 56
+local TITLE_START = 88
+local TITLE_MIN = 72 -- the photo gives way (down the list above) before the title gets smaller than this
 local BOTTOM = 56 -- whitespace under the last line
 
 -- Font:getFace() multiplies the size by the screen's scale factor (a 300 dpi Kindle draws everything about twice as big
@@ -95,7 +96,7 @@ end
 
 -- Title size and widgets for a text area of area_h pixels: the title shrinks until everything fits.
 local function fit(opts, area_h, min_size)
-    local size = 64
+    local size = TITLE_START
     local items, footer, gap, total = layout(opts, size)
     while total > area_h - 30 and size > min_size do
         free_all(items, footer)

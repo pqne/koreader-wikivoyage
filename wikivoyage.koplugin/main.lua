@@ -17,6 +17,7 @@ local filemanagerutil = require("apps/filemanager/filemanagerutil")
 local logger = require("logger")
 local _ = require("gettext")
 local T = require("ffi/util").template
+local N_ = _.ngettext
 
 local LANGUAGES = {
     { "en", "English" }, { "de", "Deutsch" }, { "es", "Español" }, { "fr", "Français" },
@@ -38,19 +39,29 @@ local WVMenu = Menu:extend{
     title_bar_fm_style = true,
 }
 
+-- An error in one of our callbacks must not take KOReader down: log it and tell the user.
+local function guarded(callback)
+    if not callback then return end
+    local ok, err = xpcall(callback, debug.traceback)
+    if not ok then
+        logger.warn("wikivoyage: error in a menu action:", err)
+        UIManager:show(InfoMessage:new{ text = T(_("Wikivoyage: something went wrong.\n%1"), tostring(err):match("^[^\n]*")) })
+    end
+end
+
 function WVMenu:onMenuSelect(item)
-    if item.callback then item.callback() end
+    guarded(item.callback)
     return true
 end
 
 function WVMenu:onMenuHold(item)
-    if item.hold_callback then item.hold_callback() end
+    guarded(item.hold_callback)
     return true
 end
 
 function WVMenu:onReturn()
     local view = table.remove(self.paths)
-    if view and self.wv_show_view then self.wv_show_view(view, true) end
+    if view and self.wv_show_view then guarded(function() self.wv_show_view(view, true) end) end
     return true
 end
 
@@ -389,7 +400,7 @@ local function restrict(groups, keep)
         for _, t in ipairs(g.titles) do
             if keep[t] then titles[#titles + 1] = t end
         end
-        if #titles > 0 then out[#out + 1] = { label = g.label, desc = g.desc, titles = titles } end
+        if #titles > 0 then out[#out + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, titles = titles } end
     end
     return out
 end
@@ -403,13 +414,13 @@ end
 function Wikivoyage:viewPage(page)
     local sub, go_next, region, other, region_title = Download.candidates(page, self.lang)
     local groups = {}
-    local function add_group(label, desc, titles)
-        if #titles > 0 then groups[#groups + 1] = { label = label, desc = desc, titles = titles } end
+    local function add_group(label, desc, titles, on_cover)
+        if #titles > 0 then groups[#groups + 1] = { label = label, desc = desc, on_cover = on_cover, titles = titles } end
     end
     add_group(T(_("Parts of %1"), page.title), _("districts and parts"), sub)
     add_group(T(_("Around %1"), page.title), _("nearby destinations"), go_next)
     add_group(T(_("More from %1"), region_title or ""), T(_("more from %1"), region_title or ""), region)
-    add_group(_("Other linked pages"), _("other linked pages"), other)
+    add_group(_("Related pages"), _("related pages"), other, false)
     local all = flatten(groups)
 
     local items = {
@@ -505,7 +516,7 @@ function Wikivoyage:download(page, groups)
             local titles = {}
             for i = 1, math.min(left, #g.titles) do titles[i] = g.titles[i] end
             left = left - #titles
-            cut[#cut + 1] = { label = g.label, desc = g.desc, titles = titles }
+            cut[#cut + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, titles = titles }
         end
         groups = cut
         note = T(_("\n(Limited to %1 pages, see the setting “Most pages per download”.)"), self:maxPages())
@@ -525,27 +536,33 @@ function Wikivoyage:download(page, groups)
     end
 end
 
-function Wikivoyage:runDownload(page, groups)
+-- cache: what an earlier try already fetched (a retry only fetches what is missing).
+function Wikivoyage:runDownload(page, groups, cache)
     local progress = Progress:new{ title = T(_("Downloading %1"), page.title) }
     self.current_progress = progress -- also lets the flow test cancel it
     progress:show()
+    cache = cache or { pages = {}, images = {} }
     local ok, path, stats = pcall(Download.run, page, groups, {
         lang = self.lang,
         dir = self:saveDir(),
         images = self:withImages(),
         progress = progress,
+        cache = cache,
     })
     progress:close()
     self.current_progress = nil
     Trapper:reset()
+    local retry = function()
+        self:withNetwork(function() self:runDownload(page, groups, cache) end)
+    end
     if not ok then
         logger.warn("wikivoyage: download failed:", path)
-        self:showError(T(_("Could not create the EPUB:\n%1"), tostring(path)))
+        self:showFailure(T(_("Could not create the EPUB:\n%1"), tostring(path)), { retry = retry })
         return
     end
     if not path then
         if stats then
-            self:showError(T(_("Could not create the EPUB:\n%1"), tostring(stats)))
+            self:showFailure(T(_("Could not create the EPUB:\n%1"), tostring(stats)), { retry = retry })
         else
             UIManager:show(InfoMessage:new{ text = _("Download canceled."), timeout = 2 })
         end
@@ -553,19 +570,55 @@ function Wikivoyage:runDownload(page, groups)
     end
     if self.ui.file_chooser then pcall(function() self.ui.file_chooser:refreshPath() end) end
 
-    local text = T(_("Saved “%1” with %2 page(s)."), page.title, stats.pages)
+    local text = T(_("Saved “%1” with %2."), page.title, T(N_("%1 page", "%1 pages", stats.pages), stats.pages))
+    local failed = #stats.failed_pages > 0 or stats.failed_images > 0
     if #stats.failed_pages > 0 then
         text = text .. "\n" .. T(_("Not downloaded (%1): %2"), #stats.failed_pages, table.concat(stats.failed_pages, ", "))
     end
     if stats.failed_images > 0 then
-        text = text .. "\n" .. T(_("%1 images could not be downloaded."), stats.failed_images)
+        text = text .. "\n" .. T(N_("%1 photo could not be downloaded.", "%1 photos could not be downloaded.", stats.failed_images), stats.failed_images)
     end
-    UIManager:show(ConfirmBox:new{
-        text = text .. "\n\n" .. _("Open it now?"),
-        ok_text = _("Open"),
-        cancel_text = _("Later"),
-        ok_callback = function() self:openBook(path) end,
+    if failed and #stats.reasons > 0 then
+        text = text .. "\n" .. T(_("Reason: %1"), table.concat(stats.reasons, ", "))
+    end
+    if not failed then
+        UIManager:show(ConfirmBox:new{
+            text = text .. "\n\n" .. _("Open it now?"),
+            ok_text = _("Open"),
+            cancel_text = _("Later"),
+            ok_callback = function() self:openBook(path) end,
+        })
+        return
+    end
+    self:showFailure(text, {
+        retry = retry,
+        open = function() self:openBook(path) end,
+        delete = function()
+            os.remove(path)
+            if self.ui.file_chooser then pcall(function() self.ui.file_chooser:refreshPath() end) end
+        end,
     })
+end
+
+-- Dialog after a problem: Retry now (fetches only what is missing), Open anyway, Keep (close) and Delete (the book, if any).
+function Wikivoyage:showFailure(text, actions)
+    local dialog
+    local function act(fn)
+        return function()
+            UIManager:close(dialog)
+            if fn then fn() end
+        end
+    end
+    local buttons = {
+        { { text = _("Retry now"), callback = act(actions.retry) } },
+    }
+    local row = {}
+    if actions.open then table.insert(row, { text = _("Open anyway"), callback = act(actions.open) }) end
+    table.insert(row, { text = actions.delete and _("Keep") or _("Close"), callback = act() })
+    if actions.delete then table.insert(row, { text = _("Delete"), callback = act(actions.delete) }) end
+    table.insert(buttons, row)
+    dialog = ButtonDialog:new{ title = text, buttons = buttons }
+    UIManager:show(dialog)
 end
 
 function Wikivoyage:openBook(path)

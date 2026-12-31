@@ -53,7 +53,7 @@ function Bundle:finalize(opts)
         if opts.images then
             local count = 0
             html = Html.collect_images(html, self.lang, {
-                add = function(src, ext, _, _, file)
+                add = function(src, ext, _, _, file, fallback)
                     local img = self.image_by_src[src]
                     if not img then
                         if count >= max_images then return nil end
@@ -62,6 +62,7 @@ function Bundle:finalize(opts)
                             path = string.format("images/img%05d.%s", n, ext),
                             src = src,
                             file = file,
+                            fallback = fallback,
                             mime = Html.IMAGE_EXT[ext],
                         }
                         self.images[n] = img

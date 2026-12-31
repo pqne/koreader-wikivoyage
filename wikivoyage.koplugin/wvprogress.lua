@@ -1,10 +1,11 @@
--- One progress dialog for a whole download: a title bar with a cancel cross, the current step as text and a single bar that
--- covers pages, photos and the final build (the total grows once the photo count is known). KOReader runtime only.
+-- One progress dialog for a whole download: a title, the current step as text, a single bar (a fixed total that only grows
+-- forward, see wvdownload) and a Cancel button. KOReader runtime only.
 --
 -- The dialog also works as the "trap widget" of Trapper:dismissableRunInSubprocess: while a request runs in the background,
--- tapping the cross calls `dismiss_callback`, which stops that request. Between requests the cancellation is a flag.
+-- tapping Cancel calls `dismiss_callback`, which stops that request. Between requests the cancellation is a flag.
 
 local Blitbuffer = require("ffi/blitbuffer")
+local Button = require("ui/widget/button")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local Device = require("device")
 local Font = require("ui/font")
@@ -48,7 +49,6 @@ function Progress:init()
         title = self.title,
         title_shrink_font_to_fit = true,
         with_bottom_line = true,
-        close_callback = Device:isTouchDevice() and function() self:cancel() end or nil,
         show_parent = self,
     }
     self.label = TextWidget:new{
@@ -56,10 +56,12 @@ function Progress:init()
         face = Font:getFace("cfont", 22),
         max_width = inner,
     }
-    self.hint = TextWidget:new{
-        text = _("Tap × to cancel"),
-        face = Font:getFace("cfont", 18),
-        max_width = inner,
+    self.cancel_button = Button:new{
+        text = _("Cancel"),
+        callback = function() self:cancel() end,
+        width = math.floor(inner * 0.5),
+        padding_v = Screen:scaleBySize(6),
+        show_parent = self,
     }
     self.bar = ProgressWidget:new{
         width = inner,
@@ -75,8 +77,8 @@ function Progress:init()
             self.label,
             VerticalSpan:new{ width = Size.padding.default },
             self.bar,
-            VerticalSpan:new{ width = Size.padding.default },
-            self.hint,
+            VerticalSpan:new{ width = Size.padding.large },
+            self.cancel_button,
     }
     self.frame = FrameContainer:new{
         radius = Size.radius.window,
@@ -142,7 +144,9 @@ end
 -- After "create without the remaining photos": carry on.
 function Progress:resume()
     self._cancelled = false
-    self.hint:setText(_("Tap × to cancel"))
+    self.cancel_button:setText(_("Cancel"), self.cancel_button.width)
+    self.cancel_button:enable()
+    UIManager:setDirty(self, "ui", self.frame.dimen)
 end
 
 function Progress:isCancelled()
@@ -152,7 +156,8 @@ end
 function Progress:cancel()
     if self._cancelled then return end
     self._cancelled = true
-    self.hint:setText(_("Stopping…"))
+    self.cancel_button:setText(_("Stopping…"), self.cancel_button.width)
+    self.cancel_button:disable()
     UIManager:setDirty(self, "ui", self.frame.dimen)
     -- ends a request that runs in a Trapper subprocess right now
     local cb = self.dismiss_callback

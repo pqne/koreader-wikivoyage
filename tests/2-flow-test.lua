@@ -60,7 +60,7 @@ step(50, "download result", function()
     shot("3-saved-dialog")
 end)
 
--- a second download of several pages, cancelled with the cross after a few seconds
+-- a second download of several pages, cancelled with the Cancel button after a few seconds
 step(52, "close the saved dialog and start a bigger download", function()
     local Trapper = require("ui/trapper")
     local Download = require("wvdownload")
@@ -80,9 +80,9 @@ step(56, "progress of the bigger download", function()
     shot("4a-progress-running")
 end)
 
-step(58, "cancel with the cross", function()
+step(58, "cancel with the Cancel button", function()
     logger.info("FLOWTEST cancelling:", plugin.current_progress ~= nil)
-    if plugin.current_progress then plugin.current_progress:cancel() end
+    if plugin.current_progress then plugin.current_progress.cancel_button.callback() end
 end)
 
 step(64, "after the cancel", function()

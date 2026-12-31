@@ -35,11 +35,20 @@ local groups = {
 if os.getenv("WV_REGION") == "1" then groups[#groups + 1] = { label = "More from " .. tostring(region_title), desc = "more from " .. tostring(region_title), titles = region } end
 local extra = {}
 for i = 1, math.min(tonumber(os.getenv("WV_OTHER") or 0), #other) do extra[#extra + 1] = other[i] end
-if #extra > 0 then groups[#groups + 1] = { label = "Other linked pages", titles = extra } end
+if #extra > 0 then groups[#groups + 1] = { label = "Related pages", titles = extra, on_cover = false } end
 local images = os.getenv("WV_IMAGES") == "1"
 local progress = require("wvprogress"):new{ title = "Downloading " .. root.title }
+local last_fraction, monotonic = 0, true
+local set_label = progress.setLabel
+progress.setLabel = function(self, text) -- the bar must never move backwards (the photo count is only known late)
+    local f = self.done / self.total
+    if f < last_fraction - 1e-9 then monotonic = false end
+    last_fraction = f
+    return set_label(self, text)
+end
 local path, stats = Download.run(root, groups, { lang = lang, dir = outdir, images = images, progress = progress })
-check(progress.done == progress.total and progress.total > 3, "progress bar ran to 100% (" .. progress.done .. "/" .. progress.total .. ")")
+check(monotonic, "the bar never moved backwards")
+check(math.abs(progress.done - progress.total) < 1e-6 and progress.total > 3, "progress bar ran to 100% (" .. progress.done .. "/" .. progress.total .. ")")
 check(path, "download run " .. tostring(stats))
 print(require("rapidjson") and "" or "", path, lfs.attributes(path, "size"))
 for k, v in pairs(stats) do print("  stat", k, type(v) == "table" and table.concat(v, ",") or v) end
@@ -49,6 +58,35 @@ local Cover = require("wvcover")
 local plain = Cover.render({ title = "Bosnia and Herzegovina: Sarajevo and the surrounding mountains", lines = { "Parts of Sarajevo", "Around Sarajevo", "More from Federation of Bosnia and Herzegovina" }, footer = "Wikivoyage", tmp = outdir .. "/cover.tmp.jpg" })
 check(plain and #plain > 1000, "cover without photo")
 local f = assert(io.open(outdir .. "/cover-nophoto.jpg", "wb")); f:write(plain); f:close()
+
+-- a second download from the same page view must work (the first one used to free the page's html), and the page view
+-- (candidates) must still work afterwards
+do
+    local again = Download.run(root, groups, { lang = lang, dir = outdir, images = false })
+    check(again, "a second download from the same page works")
+    local s2 = Download.candidates(root, lang)
+    check(type(s2) == "table", "the page view still works after downloads")
+end
+
+-- photos: the 500 px thumbnail fails, the size the page shows is the fallback; all sizes failing leaves failures that a retry
+-- (with the cache) fetches again
+if images then
+    local Net = require("wvnet")
+    local real = Net.fetch_image
+    Net.fetch_image = function(url)
+        if url:find("/500px%-") then return nil, "rate limit (HTTP 429)" end
+        return real(url)
+    end
+    local _, fb = Download.run(root, groups, { lang = lang, dir = outdir, images = true })
+    check(type(fb) == "table" and fb.images > fb.failed_images, "the fallback size is used when the 500 px thumbnail fails; photos the page already shows at 500 px have no fallback (" .. (type(fb) == "table" and (fb.failed_images .. " failed, " .. fb.images .. " ok") or tostring(fb)) .. ")")
+    Net.fetch_image = function() return nil, "rate limit (HTTP 429)" end
+    local cache = { pages = {}, images = {} }
+    local _, failed = Download.run(root, groups, { lang = lang, dir = outdir, images = true, cache = cache })
+    check(failed and failed.failed_images > 0 and failed.reasons[1] == "rate limit (HTTP 429)", "failed photos are counted with their reason")
+    Net.fetch_image = real
+    local _, retried = Download.run(root, groups, { lang = lang, dir = outdir, images = true, cache = cache })
+    check(retried and retried.failed_images == 0, "a retry with the cache fetches the missing photos")
+end
 
 local DocumentRegistry = require("document/documentregistry")
 local doc = DocumentRegistry:openDocument(path)

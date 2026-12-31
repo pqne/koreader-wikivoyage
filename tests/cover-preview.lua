@@ -14,7 +14,7 @@ local photo = f and f:read("*a")
 if f then f:close() end
 
 local samples = {
-    { name = "krakow", title = "Kraków", lines = { "Parts of Kraków", "Around Kraków", "More from Małopolskie", "Other linked pages" }, footer = "Wikivoyage" },
+    { name = "krakow", title = "Kraków", lines = { "Parts of Kraków", "Around Kraków", "More from Małopolskie" }, footer = "Wikivoyage" },
     { name = "three", title = "Kraków", lines = { "Parts of Kraków", "Around Kraków", "More from Małopolskie" }, footer = "Wikivoyage" },
     { name = "single", title = "Kraków/Old Town", lines = {}, footer = "Wikivoyage" },
     { name = "long", title = "Bosnia and Herzegovina: Sarajevo and the surrounding mountains", lines = { "Parts of Sarajevo", "Around Sarajevo", "More from Federation of Bosnia and Herzegovina" }, footer = "Wikivoyage · DE" },
