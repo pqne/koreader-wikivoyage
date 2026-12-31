@@ -11,7 +11,7 @@ local esc = Html.escape_attr
 local STYLESHEET = [[
 body { text-align: left; text-indent: 0; }
 p, li, dd, blockquote { text-align: justify; }
-p.wvgroup, p.wvindexhead, figcaption, td, th { text-align: left; }
+p.wvgroup, figcaption, td, th { text-align: left; }
 h1, h2, h3, h4, h5, h6 { margin-top: 0.9em; margin-bottom: 0.4em; hyphens: none; text-align: start; page-break-after: avoid; page-break-inside: avoid; }
 h1 { font-size: 150%; }
 h2 { font-size: 135%; margin-top: 1.9em; margin-bottom: 0.5em; }
@@ -24,12 +24,17 @@ p { margin-top: 0; margin-bottom: 0.4em; text-indent: 1.2em; }
 h1 + p, h2 + p, h3 + p, h4 + p, div + p, figure + p, table + p, ul + p, ol + p, dl + p, blockquote + p, .mw-parser-output > p:first-child { text-indent: 0; }
 li p, dd p, td p, th p, figcaption p, div.cover p { text-indent: 0; }
 ul, ol { margin: 0.3em 0; }
+li ul { margin: 0.1em 0 0 1.3em; }
 li { margin-bottom: 0.25em; }
 dl { margin-left: 0; }
 dd { margin-left: 1.3em; }
 table { font-size: 90%; margin: 0.5em 0; border-spacing: 1px; }
 th, td { padding: 3px; }
 th { background-color: #DDD; text-align: center; }
+table.wvclimate { font-size: 80%; margin: 0.8em 0; width: 100%; }
+table.wvclimate td { text-align: center; padding: 2px 1px; }
+table.wvclimate td:first-child { text-align: left; }
+caption { font-weight: bold; text-align: left; }
 sup, sub { font-size: 70%; }
 a { display: inline; text-decoration: underline; color: inherit; font-weight: inherit; font-size: inherit; vertical-align: baseline; }
 a.nolink { text-decoration: none; }
@@ -37,7 +42,6 @@ a.wvext { text-decoration: none; }
 a.wvwiki { text-decoration: none; border-bottom: 1px dashed; }
 img.wvext { width: auto; max-width: none; height: 0.8em; margin-left: 0.25em; vertical-align: baseline; }
 p.wvsource { font-size: 80%; font-style: italic; margin-bottom: 1em; }
-p.wvindexhead { font-size: 80%; font-style: italic; text-align: center; }
 .listing-name { font-weight: bold; }
 .listing-phone-symbol { text-decoration: none; }
 .regionlistitem-colorcell { width: 0.6em; }
@@ -99,29 +103,78 @@ local function build_ncx(entries, uid, title)
 ]], esc(uid), depth, Html.escape(title), table.concat(parts, "\n"))
 end
 
-local function index_page(bundle, opts)
+-- The entries of the pages in the table of contents and in the index page, the same structure for both:
+-- the parts of the page are sub-entries of the page (no heading of their own), the parts of those parts follow under a
+-- heading one level down; the other groups (go next, region, topics, ...) have a heading of their own.
+-- Returns { { level =, label =, src = }, ... }.
+local function page_entries(bundle)
+    local entries, current_group = {}, nil
+    for _, page in ipairs(bundle.pages) do
+        local base = 1
+        if page.group_role == "parts" then
+            base = 2
+            current_group = page.group
+        elseif page.group_role == "nested" then
+            if page.group ~= current_group then
+                entries[#entries + 1] = { level = 2, label = page.group, src = page.file }
+                current_group = page.group
+            end
+            base = 3
+        elseif page.group then
+            if page.group ~= current_group then
+                entries[#entries + 1] = { level = 1, label = page.group, src = page.file }
+                current_group = page.group
+            end
+            base = 2
+        else
+            current_group = nil
+        end
+        entries[#entries + 1] = { level = base, label = page.title, src = page.file }
+    end
+    return entries
+end
+
+-- The index page: the title and the entries as nested lists, like the table of contents (nothing else).
+local function index_page(bundle, opts, entries)
     local root = bundle.pages[1]
     local lines = {
         string.format('<h1 class="wvtitle">%s</h1>', Html.escape(root.title)),
-        string.format('<p class="wvindexhead">Wikivoyage %s &#8211; %s</p>', esc(bundle.lang:upper()), Html.escape(opts.saved or "")),
-        string.format('<p>%s</p>', Html.escape(opts.intro or "Pages in this book:")),
-        "<ul>",
     }
-    local group
-    for _, page in ipairs(bundle.pages) do
-        if page.group ~= group then
-            group = page.group
-            lines[#lines + 1] = "</ul>"
-            if group then lines[#lines + 1] = string.format('<p class="wvgroup"><b>%s</b></p>', Html.escape(group)) end
+    local cur = 0
+    for _, e in ipairs(entries) do
+        local level = math.min(e.level, cur + 1)
+        if level > cur then
             lines[#lines + 1] = "<ul>"
+        else
+            lines[#lines + 1] = "</li>"
+            while cur > level do
+                lines[#lines + 1] = "</ul></li>"
+                cur = cur - 1
+            end
         end
-        lines[#lines + 1] = string.format('<li><a href="%s">%s</a></li>', page.file, Html.escape(page.title))
+        cur = level
+        lines[#lines + 1] = string.format('<li><a href="%s">%s</a>', esc(e.src), Html.escape(e.label))
     end
-    lines[#lines + 1] = "</ul>"
-    lines[#lines + 1] = string.format(
-        '<p class="wvsource">%s</p>',
-        Html.escape(opts.license or "Text from Wikivoyage, licensed CC BY-SA. The last page tells how this book was made and lists sources and licenses."))
+    if cur > 0 then
+        lines[#lines + 1] = "</li>"
+        while cur > 1 do
+            lines[#lines + 1] = "</ul></li>"
+            cur = cur - 1
+        end
+        lines[#lines + 1] = "</ul>"
+    end
     return xhtml(bundle.lang, root.title, table.concat(lines, "\n"))
+end
+
+-- The first page: the very basics of reading the book (opts.basics = { title =, intro =, items = { text, ... }, outro = }).
+local function basics_page(bundle, b)
+    local lines = { string.format('<h1 class="wvtitle">%s</h1>', Html.escape(b.title or "How to read this book")) }
+    if b.intro then lines[#lines + 1] = string.format("<p>%s</p>", Html.escape(b.intro)) end
+    lines[#lines + 1] = "<ul>"
+    for _, text in ipairs(b.items or {}) do lines[#lines + 1] = string.format("<li>%s</li>", Html.escape(text)) end
+    lines[#lines + 1] = "</ul>"
+    if b.outro then lines[#lines + 1] = string.format("<p>%s</p>", Html.escape(b.outro)) end
+    return xhtml(bundle.lang, b.title or "How to read this book", table.concat(lines, "\n"))
 end
 
 local function history_url(lang, title)
@@ -197,6 +250,11 @@ function Epub.build(bundle, opts)
     }
     local spine = { '<itemref idref="index"/>' }
     local nav = { { level = 1, label = opts.index_label or "Pages in this book", src = "index.html" } }
+    if opts.basics then
+        table.insert(manifest, '<item id="basics" href="basics.html" media-type="application/xhtml+xml"/>')
+        table.insert(spine, 1, '<itemref idref="basics"/>')
+        table.insert(nav, 1, { level = 1, label = opts.basics.title or "How to read this book", src = "basics.html" })
+    end
     local meta_cover, guide = "", ""
     if opts.series then
         meta_cover = string.format('<meta name="calibre:series" content="%s"/>', esc(opts.series))
@@ -212,28 +270,19 @@ function Epub.build(bundle, opts)
         guide = '<guide><reference type="cover" title="Cover" href="cover.html"/></guide>'
     end
 
-    add("OEBPS/index.html", index_page(bundle, opts))
+    local entries = page_entries(bundle)
+    add("OEBPS/index.html", index_page(bundle, opts, entries))
+    if opts.basics then add("OEBPS/basics.html", basics_page(bundle, opts.basics)) end
 
-    local current_group
     for i, page in ipairs(bundle.pages) do
         local id = string.format("page%03d", i)
         manifest[#manifest + 1] = string.format('<item id="%s" href="%s" media-type="application/xhtml+xml"/>', id, page.file)
         spine[#spine + 1] = string.format('<itemref idref="%s"/>', id)
-        local base = 1
-        if page.group then
-            if page.group ~= current_group then
-                nav[#nav + 1] = { level = 1, label = page.group, src = page.file }
-                current_group = page.group
-            end
-            base = 2
-        else
-            current_group = nil
-        end
-        nav[#nav + 1] = { level = base, label = page.title, src = page.file }
         local body = string.format('<h1 class="wvtitle">%s</h1>\n%s', Html.escape(page.title), page.body)
         add("OEBPS/" .. page.file, xhtml(bundle.lang, page.title, body))
     end
 
+    for _, e in ipairs(entries) do nav[#nav + 1] = e end
     manifest[#manifest + 1] = '<item id="credits" href="credits.html" media-type="application/xhtml+xml"/>'
     spine[#spine + 1] = '<itemref idref="credits"/>'
     nav[#nav + 1] = { level = 1, label = (opts.about and opts.about.title) or "About this book", src = "credits.html" }

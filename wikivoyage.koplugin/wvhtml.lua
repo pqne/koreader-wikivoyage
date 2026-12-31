@@ -190,6 +190,99 @@ local MAP_CLASSES = { ["mw-kartographer-container"] = true }
 
 local DROP_ATTRS = { "style", "srcset", "loading", "decoding", "role", "itemprop", "itemscope", "itemtype" }
 
+-- The position just after the </table> that closes the <table> starting at s (nil if it is not closed).
+local function table_end(html, s)
+    local depth, p = 0, s
+    while true do
+        local ts, te, closing = html:find("<(/?)table[%s>]", p)
+        if not ts then return nil end
+        if closing == "/" then depth = depth - 1 else depth = depth + 1 end
+        local gt = html:find(">", te, true)
+        if not gt then return nil end
+        p = gt + 1
+        if depth == 0 then return p end
+    end
+end
+
+local function cell_text(s)
+    return (Html.decode_entities(s:gsub("<[^>]*>", "")):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- A climate chart (Template:Climate chart) draws its bars with absolutely positioned boxes, which an e-reader lays out as a
+-- jumble of numbers. Replaced by a plain table: the months in a row, then the highest and lowest temperature and the
+-- precipitation and snow, in the units of the chart (the chart in the other units, folded away on the page, is left out).
+local function climate_table(chunk)
+    local nested = chunk:find("<table", 2, true)
+    if not nested then return "" end
+    local heads = {}
+    for th in chunk:sub(1, nested):gmatch("<th[^>]*>(.-)</th>") do heads[#heads + 1] = cell_text(th) end
+    local chart_end = table_end(chunk, nested)
+    local chart = chunk:sub(nested, (chart_end or #chunk + 1) - 1)
+    local months = {}
+    local month_row = chart:match("<tr>(.-)</tr>") or ""
+    for td in month_row:gmatch("<td[^>]*>(.-)</td>") do months[#months + 1] = cell_text(td) end
+    local rows = { max = {}, min = {}, rain = {}, snow = {} }
+    local n_cols = 0
+    for col in chart:gmatch('<td[^>]*>%s*(<div style="width:[^"]*position:relative[^"]*">.-)</div>%s*</td>') do
+        n_cols = n_cols + 1
+        local reds = {}
+        for v in col:gmatch('class="climate%-red"[^>]*>%s*<span[^>]*>([^<]*)</span>') do reds[#reds + 1] = cell_text(v) end
+        rows.max[n_cols] = reds[1] or ""
+        rows.min[n_cols] = reds[2] or ""
+        rows.rain[n_cols] = cell_text(col:match("%-%-climate%-table%-precipitation[^>]*>%s*<span[^>]*>([^<]*)</span>") or "")
+        rows.snow[n_cols] = cell_text(col:match("%-%-climate%-table%-snow[^>]*>%s*<span[^>]*>([^<]*)</span>") or "")
+    end
+    if n_cols == 0 or n_cols ~= #months then return "" end
+    local legend = chunk:sub(chart_end and chart_end - 1 or 1)
+    local temp_unit = (chart:match('class="climate%-red"[^>]*colspan="12"[^>]*>(.-)</td>') or legend:match('class="climate%-red"[^>]*colspan="12"[^>]*>(.-)</td>') or ""):match("(°%a)") or "°C"
+    local precip_legend = chart:match('(<td colspan="12"[^>]*>.-</td>)') or ""
+    local precip_unit = cell_text(precip_legend):match("(%S+)$") or "mm"
+    local rain_label = cell_text(precip_legend:match("%-%-climate%-table%-precipitation[^>]*>([^<]*)</span>") or "")
+    local snow_label = cell_text(precip_legend:match("%-%-climate%-table%-snow[^>]*>([^<]*)</span>") or "")
+    if rain_label == "" then rain_label = "mm" end
+    local function row(label, values)
+        local cells = { "<td>" .. Html.escape(label) .. "</td>" }
+        for _, v in ipairs(values) do cells[#cells + 1] = "<td>" .. Html.escape(v) .. "</td>" end
+        return "<tr>" .. table.concat(cells) .. "</tr>"
+    end
+    local head = { "<th></th>" }
+    for _, m in ipairs(months) do head[#head + 1] = "<th>" .. Html.escape(m) .. "</th>" end
+    local caption = heads[1] or ""
+    local title = (heads[2] or ""):gsub("%s*%b()", "")
+    if title ~= "" then caption = caption ~= "" and (caption .. ": " .. title) or title end
+    local out = { '<table class="wvclimate">' }
+    if caption ~= "" then out[#out + 1] = "<caption>" .. Html.escape(caption) .. "</caption>" end
+    out[#out + 1] = "<tr>" .. table.concat(head) .. "</tr>"
+    out[#out + 1] = row("max " .. temp_unit, rows.max)
+    out[#out + 1] = row("min " .. temp_unit, rows.min)
+    out[#out + 1] = row(rain_label .. " (" .. precip_unit .. ")", rows.rain)
+    if snow_label ~= "" then out[#out + 1] = row(snow_label .. " (" .. precip_unit .. ")", rows.snow) end
+    out[#out + 1] = "</table>"
+    return table.concat(out, "\n")
+end
+
+function Html.convert_climate(html)
+    if not html:find("climate-red", 1, true) then return html end
+    local out, pos = {}, 1
+    while true do
+        local s, e = html:find("<table[%s>]", pos)
+        if not s then break end
+        local close = table_end(html, s)
+        local chunk = close and html:sub(s, close - 1)
+        if chunk and chunk:find("climate-red", 1, true) and chunk:find("position:absolute", 1, true) and not chunk:find("<h[1-6][%s>]") then
+            out[#out + 1] = html:sub(pos, s - 1)
+            out[#out + 1] = climate_table(chunk)
+            pos = close
+        else
+            local gt = html:find(">", e, true) or e
+            out[#out + 1] = html:sub(pos, gt)
+            pos = gt + 1
+        end
+    end
+    out[#out + 1] = html:sub(pos)
+    return table.concat(out)
+end
+
 -- Strip what a travel guide on e-ink does not need. opts.images: keep figures and <img> (handled later).
 function Html.clean(html, opts)
     opts = opts or {}
@@ -197,6 +290,7 @@ function Html.clean(html, opts)
     html = html:gsub("<meta [^>]*>", "")
     html = html:gsub("<link [^>]*>", "")
     html = html:gsub("<script.-</script>", "")
+    html = Html.convert_climate(html) -- before the styles are stripped: the chart is drawn with them
     -- "X redirects here. For ... see ..." and similar disambiguation hints are web-wiki navigation, not guide content
     -- (other hatnotes such as "See also" / "Main article" stay).
     html = html:gsub('<div[^>]*class="hatnote[^"]*"[^>]*>(.-)</div>', function(inner)

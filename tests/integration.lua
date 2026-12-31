@@ -34,8 +34,8 @@ if root_title == "Riga" then
 end
 
 local groups = {
-    { label = "Parts of " .. root.title, desc = "districts and parts", titles = sub },
-    { label = "Around " .. root.title, desc = "nearby destinations", titles = go_next },
+    { label = "Parts of " .. root.title, desc = "districts and parts", titles = sub, kind = "parts" },
+    { label = "Go next", desc = "places to go next", titles = go_next },
 }
 if os.getenv("WV_REGION") == "1" then groups[#groups + 1] = { label = "More from " .. tostring(region_title), desc = "more from " .. tostring(region_title), titles = region } end
 local extra = {}
@@ -46,7 +46,7 @@ local progress = require("wvprogress"):new{ title = "Downloading " .. root.title
 local last_fraction, monotonic = 0, true
 local set_label = progress.setLabel
 progress.setLabel = function(self, text) -- the bar must never move backwards (the photo count is only known late)
-    local f = self.done / self.total
+    local f = self:fraction()
     if f < last_fraction - 1e-9 then monotonic = false end
     last_fraction = f
     return set_label(self, text)

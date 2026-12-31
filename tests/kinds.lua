@@ -33,25 +33,37 @@ eq(table.concat(cand_parents, ","), "Lesser Poland,Poland", "the parent pages co
 
 -- the travel topics linked from Kraków
 local krakow = assert(Download.fetch_page("en", "Kraków", true))
-local _, _, _, _, _, topics, parents = Download.candidates(krakow, "en")
+local _, _, _, _, _, topics, parents, reading = Download.candidates(krakow, "en")
 local parents_ok = parents[1] and table.concat(parents, ","):find("Poland", 1, true) and not table.concat(parents, ","):find("Europe", 1, true)
 print(parents_ok and "ok   " or "FAIL", "Kraków parents: " .. table.concat(parents, ", "))
 if not parents_ok then failed = failed + 1 end
 local topic_set = {}
 for _, t in ipairs(topics) do topic_set[t] = true end
-local topics_ok = topic_set["Pickpockets"] and topic_set["Common scams"] and not topic_set["Berlin"]
-print(topics_ok and "ok   " or "FAIL", "Kraków links travel topics: " .. table.concat(topics, ", "))
+local topics_ok = topic_set["Pickpockets"] and topic_set["Common scams"] and not topic_set["Berlin"] and not topic_set["Cold War Europe"]
+print(topics_ok and "ok   " or "FAIL", "Kraków travel topics (tips): " .. table.concat(topics, ", "))
 if not topics_ok then failed = failed + 1 end
+local reading_set = {}
+for _, t in ipairs(reading) do reading_set[t] = true end
+local reading_ok = reading_set["Cold War Europe"] and reading_set["UNESCO World Heritage List"] and not reading_set["Pickpockets"]
+print(reading_ok and "ok   " or "FAIL", "Kraków further reading: " .. table.concat(reading, ", "))
+if not reading_ok then failed = failed + 1 end
+local riga = assert(Download.fetch_page("en", "Riga", true))
+local _, riga_next, _, _, _, riga_topics, _, riga_reading = Download.candidates(riga, "en")
+local riga_set = {}
+for _, t in ipairs(riga_reading) do riga_set[t] = true end
+local riga_ok = riga_set["Russian Empire"] and riga_set["Via Baltica"]
+print(riga_ok and "ok   " or "FAIL", "Riga further reading: " .. table.concat(riga_reading, ", ") .. " | tips: " .. table.concat(riga_topics, ", ") .. " | go next: " .. table.concat(riga_next, ", "))
+if not riga_ok then failed = failed + 1 end
 -- the recommended groups per kind
-local groups = { { kind = "parts" }, { kind = "around" }, { kind = "region" }, { kind = "parents" }, { kind = "topics" }, { kind = "related" } }
+local groups = { { kind = "parts" }, { kind = "around" }, { kind = "region" }, { kind = "parents" }, { kind = "topics" }, { kind = "reading" }, { kind = "related" } }
 local function kinds_of(kind)
     local names = {}
     for _, g in ipairs(Download.recommended_groups(kind, groups)) do names[#names + 1] = g.kind end
     return table.concat(names, ",")
 end
-assert(kinds_of("city") == "parts,around,region,parents,topics", "city")
-assert(kinds_of(nil) == "parts,around,region,parents,topics", "unknown is treated like a city")
-assert(kinds_of("region") == "parts,parents,topics" and kinds_of("country") == "parts,topics", "region and country")
-assert(kinds_of("continent") == "topics" and kinds_of("district") == "parents,topics" and kinds_of("topic") == "", "continent, district, topic")
+assert(kinds_of("city") == "parts,around,region,parents,topics,reading", "city")
+assert(kinds_of(nil) == "parts,around,region,parents,topics,reading", "unknown is treated like a city")
+assert(kinds_of("region") == "parts,parents,topics,reading" and kinds_of("country") == "parts,topics,reading", "region and country")
+assert(kinds_of("continent") == "topics,reading" and kinds_of("district") == "parents,topics,reading" and kinds_of("topic") == "", "continent, district, topic")
 print(failed == 0 and "done" or "FAILED")
 os.exit(failed == 0 and 0 or 1)

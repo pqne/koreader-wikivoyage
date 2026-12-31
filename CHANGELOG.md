@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+- Climate charts are plain tables (months, highest and lowest temperature, precipitation, snow) instead of a jumble of numbers; the imperial copy is left out.
+- Travel topics are split: practical advice (Pickpockets, Common scams, Tipping) stays "Travel topics"; history, itineraries and themes (Via Baltica, Russian Empire, Cold War Europe) form "Further reading". Both are in the recommended book, but not on the cover.
+- The group of the "Go next" destinations is called "Go next"; the parent regions are not listed on the cover.
+- The parts of a page are sub-entries of the page in the table of contents (no "Parts of X" heading); the index page lists the same structure and has no explanatory text.
+- A first page, "How to read this book", names the Wikivoyage edition and the save date and explains the three link looks.
+- The progress bar counts units of work, times the first photos against the pages to fit the device, never moves back and leaves 1% for the cover and the EPUB.
+
 ## 0.7.1
 - Links that leave the book are easy to tell from internal ones: another website is plain text followed by a small globe that is the link; another Wikivoyage page that is not in the book keeps its text as the link, with a dashed underline; internal links stay underlined. A link whose text is an address (https://..., www....) stays as it was.
 

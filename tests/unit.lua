@@ -217,6 +217,62 @@ eq(tostring(Api.parse_ancestor({ query = { pages = { ["8"] = { title = "Poland",
 eq(Api.parse_ancestor({ query = { pages = { ["9"] = { title = "Europe", categories = { { title = "Category:Continent articles" } } } } } }).continent, true, "a continent is recognised")
 has(Api.ancestor_url("en", 7), "pageids=7", "ancestor_url asks for the page id")
 
+-- climate charts: drawn with positioned boxes, kept as a plain table
+local function climate_chart(unit_note)
+    local cols = {}
+    for i = 1, 12 do
+        cols[#cols + 1] = ('<td>\n<div style="width:1.6em;height:17em;position:relative;padding:0;margin:0">\n'
+            .. '<div style="height:0em;bottom:2em;width:1.6em;position:absolute;left:0;border-bottom:dotted 1px #abc">&#160;</div>\n'
+            .. '<div style="color: var( --climate-table-snow, #abc);position:absolute;bottom:0.0em;left:0;width:1.6em"><span style="font-size:70%">' .. (i * 10) .. '</span></div>\n'
+            .. '<div style="color: var( --climate-table-precipitation, blue);position:absolute;bottom:0.8em;left:0;width:1.6em"><span style="font-size:70%">' .. (40 + i) .. '</span></div>\n'
+            .. '<div class="climate-red" style="color:red;position:absolute;bottom:7.98em; left:0;width:1.6em"><span style="font-size:80%">' .. (i - 3) .. '</span></div>\n'
+            .. '<div class="climate-red" style="color:red;position:absolute;bottom:5.6em; left:0;width:1.6em"><span style="font-size:80%">&#8722;' .. i .. '</span></div>\n'
+            .. '</div></td>')
+    end
+    local months = {}
+    for _, m in ipairs({ "J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D" }) do months[#months + 1] = "<td>" .. m .. "</td>" end
+    local chart = '<table class="infobox" style="width: 100%"><tbody><tr>' .. table.concat(months) .. '</tr>\n<tr>' .. table.concat(cols) .. '</tr>\n'
+        .. '<tr><td class="climate-red" colspan="12" style="color: red">Average max. and min. temperatures in °C</td></tr>\n'
+        .. '<tr><td colspan="12" style="padding: 2px"><span style="color: var( --climate-table-precipitation, blue)">Precipitation</span>+<span style="color: var( --climate-table-snow, #abc)">Snow</span> totals in ' .. unit_note .. '</td></tr></tbody></table>'
+    return '<h2>Understand</h2><table class="infobox" style="float: right"><tbody><tr><th>Riga </th></tr>'
+        .. '<tr><th style="font-size: 90%">Climate chart (<a href="/wiki/Template:Climate_chart/How_to_read" title="x">explanation</a>)</th></tr>'
+        .. '<tr><td>' .. chart .. '</td></tr><tr><td>'
+        .. chart:gsub('<table class="infobox" style="width: 100%">', '<table class="infobox mw-collapsible mw-collapsed" style="width: 100%"><tbody><tr><th colspan="12">Imperial conversion</th></tr>', 1):gsub("<tbody><tr><td>J</td>", "<tr><td>J</td>", 1)
+        .. '</td></tr></tbody></table><p>After the chart.</p>'
+end
+local climate = Html.clean(climate_chart("mm"), {})
+has(climate, '<table class="wvclimate">', "the climate chart becomes a plain table")
+has(climate, "<caption>Riga: Climate chart</caption>", "the table is captioned with the place")
+has(climate, "<tr><th></th><th>J</th><th>F</th><th>M</th>", "months in the header row")
+has(climate, "<tr><td>max °C</td><td>-2</td><td>-1</td><td>0</td>", "highest temperatures")
+has(climate, "<tr><td>min °C</td><td>−1</td><td>−2</td>", "lowest temperatures (minus signs kept)")
+has(climate, "<tr><td>Precipitation (mm)</td><td>41</td><td>42</td>", "precipitation row")
+has(climate, "<tr><td>Snow (mm)</td><td>10</td><td>20</td>", "snow row")
+lacks(climate, "position:absolute", "no positioned boxes are left")
+lacks(climate, "Imperial", "the folded chart in the other units is left out")
+has(climate, "<p>After the chart.</p>", "the text after the chart stays")
+eq(select(2, climate:gsub('class="wvclimate"', "")), 1, "only one chart table")
+eq(Html.clean("<p>x</p><table><tr><td>a</td></tr></table>", {}), "<p>x</p><table><tr><td>a</td></tr></table>", "other tables are untouched")
+
+-- travel topics: tips and background
+local cats = Api.parse_categories({ query = { pages = {
+    ["1"] = { title = "Pickpockets", categories = { { title = "Category:Crime" }, { title = "Category:Topic articles" } } },
+    ["2"] = { title = "Russian Empire", categories = { { title = "Category:Historical travel" }, { title = "Category:Topic articles" } } },
+    ["3"] = { title = "Via Baltica", categories = { { title = "Category:Europe itineraries" } } },
+    ["4"] = { title = "Cold War Europe", categories = { { title = "Category:Cold War" }, { title = "Category:European history" } } },
+    ["5"] = { title = "Tipping", categories = { { title = "Category:Financial issues" } } },
+    ["6"] = { title = "UNESCO World Heritage List", categories = { { title = "Category:United Nations" } } },
+    ["7"] = { title = "Warning signs", categories = { { title = "Category:Stay safe" } } },
+} } })
+eq(Api.topic_kind(cats["Pickpockets"]), "tips", "Pickpockets are tips")
+eq(Api.topic_kind(cats["Tipping"]), "tips", "Tipping is a tip")
+eq(Api.topic_kind(cats["Warning signs"]), "tips", "a category that only contains 'war' inside a word is no war topic")
+eq(Api.topic_kind(cats["Russian Empire"]), "reading", "history is further reading")
+eq(Api.topic_kind(cats["Via Baltica"]), "reading", "an itinerary is further reading")
+eq(Api.topic_kind(cats["Cold War Europe"]), "reading", "a war is further reading")
+eq(Api.topic_kind(cats["UNESCO World Heritage List"]), "reading", "the World Heritage list is further reading")
+eq(Api.topic_kind(nil), "tips", "unknown is a tip")
+
 -- bundle + epub
 local function mkpage(ttl, html, extra)
     local p = { title = ttl, pageid = 1, revid = 2, html = html, sections = {}, articles = { Hesse = true, Frankfurt = true, ["Frankfurt/Altstadt"] = true }, redirects = {} }
@@ -308,8 +364,36 @@ for tag, label in grouped["OEBPS/toc.ncx"]:gmatch("(</?navPoint)[^>]*>?<?n?a?v?L
 end
 eq(table.concat(labels, "|"), "Pages in this book|Frankfurt|Parts of Frankfurt|About this book", "grouped ncx top level")
 has(grouped["OEBPS/toc.ncx"], 'name="dtb:depth" content="2"', "grouped ncx depth")
-has(grouped["OEBPS/index.html"], '<p class="wvgroup"><b>Parts of Frankfurt</b></p>', "index shows the group")
+has(grouped["OEBPS/index.html"], '<li><a href="p002.html">Parts of Frankfurt</a>', "the index shows the group like the table of contents")
 b.pages[2].group = nil
+
+-- the parts of the page are sub-entries of the page; their parts follow under a heading; the basics page comes first
+b.pages[2].group, b.pages[2].group_role = "Parts of Frankfurt", "parts"
+local nested_page = { title = "Frankfurt/Altstadt/Dom", file = "p003.html", body = "<p>x</p>", sections = {}, group = "Parts of Frankfurt/Altstadt", group_role = "nested" }
+table.insert(b.pages, nested_page)
+local tree = {}
+for _, fl in ipairs(Epub.build(b, { saved = "2026-12-30", basics = { title = "How to read this book", intro = "Intro.", items = { "One", "Two" }, outro = "Outro." } })) do tree[fl.path] = fl.data end
+local entries, level = {}, 0
+for tag, rest in tree["OEBPS/toc.ncx"]:gmatch("(</?navPoint)([^\n]*)") do
+    if tag == "<navPoint" then
+        level = level + 1
+        entries[#entries + 1] = string.rep(">", level) .. (rest:match("<text>(.-)</text>") or "")
+    else
+        level = level - 1
+    end
+end
+eq(table.concat(entries, "|"), ">How to read this book|>Pages in this book|>Frankfurt|>>Frankfurt/Altstadt|>>Parts of Frankfurt/Altstadt|>>>Frankfurt/Altstadt/Dom|>About this book", "the parts are sub-entries of the page")
+has(tree["OEBPS/content.opf"], '<itemref idref="basics"/>\n    <itemref idref="index"/>', "the basics page comes before the index")
+has(tree["OEBPS/basics.html"], "<h1 class=\"wvtitle\">How to read this book</h1>", "basics title")
+has(tree["OEBPS/basics.html"], "<li>Two</li>", "basics items")
+lacks(tree["OEBPS/index.html"], "Pages in this book:", "the index has no introductory text")
+lacks(tree["OEBPS/index.html"], "2026-12-30", "the index has no date line")
+has(tree["OEBPS/index.html"], '<li><a href="p001.html">Frankfurt</a>\n<ul>\n<li><a href="p002.html">Frankfurt/Altstadt</a>', "the index nests the parts under the page")
+has(tree["OEBPS/index.html"], '<li><a href="p003.html">Frankfurt/Altstadt/Dom</a>', "the index nests the parts of the parts")
+eq(select(2, tree["OEBPS/index.html"]:gsub("<ul>", "")), select(2, tree["OEBPS/index.html"]:gsub("</ul>", "")), "the index lists are balanced")
+lacks(tree["OEBPS/basics.html"], "table of contents", "the basics page does not mention the table of contents")
+table.remove(b.pages)
+b.pages[2].group, b.pages[2].group_role = nil, nil
 
 -- hatnotes
 local hat = Html.clean('<div role="note" class="hatnote navigation-not-searchable">Polska redirects here. For other uses, see <a href="/wiki/X">X</a>.</div><div role="note" class="hatnote">See also: <a href="/wiki/Y">Y</a></div><div role="note" class="hatnote">This article is about the city.</div>', {})

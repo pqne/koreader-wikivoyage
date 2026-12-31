@@ -176,6 +176,50 @@ function Api.parse_topics(t)
     return set
 end
 
+-- All categories of these articles (to tell the kinds of travel topic apart).
+function Api.categories_url(lang, titles)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "prop", "categories" },
+        { "cllimit", "500" },
+        { "titles", table.concat(titles, "|") },
+    })
+end
+
+-- { title = { category names (without the namespace) } }
+function Api.parse_categories(t)
+    local by_title = {}
+    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
+    if type(pages) ~= "table" then return by_title end
+    for _, p in pairs(pages) do
+        if type(p) == "table" and type(p.title) == "string" then
+            local list = {}
+            for _i, c in ipairs(type(p.categories) == "table" and p.categories or {}) do
+                if type(c) == "table" and type(c.title) == "string" then list[#list + 1] = (c.title:gsub("^[^:]*:", "")) end
+            end
+            by_title[Html.normalize_title(p.title)] = list
+        end
+    end
+    return by_title
+end
+
+-- A travel topic is either practical advice (Pickpockets, Common scams, Tipping) or background to read about the place
+-- (history, itineraries such as Via Baltica, themes with map markers): "tips" or "reading". The background articles are
+-- recognised by their categories (itineraries, history, wars, heritage, pages with map markers).
+local READING_HINTS = { "itinerar", "histor", "map markers", "mapframe", "united nations", "heritage" }
+
+function Api.topic_kind(categories)
+    for _, category in ipairs(categories or {}) do
+        local name = category:lower()
+        for _i, hint in ipairs(READING_HINTS) do
+            if name:find(hint, 1, true) then return "reading" end
+        end
+        if name:find("%f[%a]war%f[%A]") then return "reading" end
+    end
+    return "tips"
+end
+
 function Api.search_url(lang, text)
     return Api.build_url(lang, {
         { "action", "query" },

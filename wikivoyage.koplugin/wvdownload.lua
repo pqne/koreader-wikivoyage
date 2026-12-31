@@ -10,6 +10,7 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local Trapper = require("ui/trapper")
 local UIManager = require("ui/uimanager")
 local logger = require("logger")
+local time = require("ui/time")
 local util = require("util")
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -47,11 +48,11 @@ end
 -- a region with its cities, a country with its regions; the parent regions (not continents) of a city, region or district;
 -- the travel topics linked from any page; a topic on its own.
 local RECOMMENDED = {
-    city = { parts = true, around = true, region = true, parents = true, topics = true },
-    region = { parts = true, parents = true, topics = true },
-    country = { parts = true, topics = true },
-    continent = { topics = true },
-    district = { parents = true, topics = true },
+    city = { parts = true, around = true, region = true, parents = true, topics = true, reading = true },
+    region = { parts = true, parents = true, topics = true, reading = true },
+    country = { parts = true, topics = true, reading = true },
+    continent = { topics = true, reading = true },
+    district = { parents = true, topics = true, reading = true },
     topic = {},
 }
 
@@ -107,12 +108,18 @@ function Download.candidates(page, lang)
         end
     end
     -- travel topics linked from the page (Pickpockets, Common scams, ...): background the editors chose for this place
-    local topic_set, topics = {}, {}
+    local topic_set, reading_set, topics, reading = {}, {}, {}, {}
     for _, title in ipairs(page.topics or {}) do topic_set[title] = true end
+    for _, title in ipairs(page.reading or {}) do reading_set[title] = true end
     for _, title in ipairs(linked) do
-        if topic_set[title] and not taken[title] then
-            topics[#topics + 1] = title
-            taken[title] = true
+        if not taken[title] then
+            if topic_set[title] then
+                topics[#topics + 1] = title
+                taken[title] = true
+            elseif reading_set[title] then
+                reading[#reading + 1] = title
+                taken[title] = true
+            end
         end
     end
     -- the pages above this one (region, country): their overview is background for the whole trip
@@ -126,7 +133,7 @@ function Download.candidates(page, lang)
     for _, title in ipairs(linked) do
         if not taken[title] then other[#other + 1] = title end
     end
-    return sub, next_, region, other, region_title, topics, parents
+    return sub, next_, region, other, region_title, topics, parents, reading
 end
 
 -- Fetches one page in a cancellable subprocess. Returns page | nil, error | nil (cancelled).
@@ -137,7 +144,7 @@ function Download.fetch_page(lang, title, with_region, trap)
         if page then
             if with_region then
                 page.children = Net.fetch_children(lang, page)
-                page.topics = Net.fetch_topics(lang, page)
+                page.topics, page.reading = Net.fetch_topics(lang, page)
                 if page.parent_id then
                     page.region = Net.fetch_region(lang, page.parent_id)
                     page.ancestors = Net.fetch_ancestors(lang, page.parent_id)
@@ -311,17 +318,23 @@ function Download.run(root, groups, opts)
     local trap = opts.progress -- the dialog doubles as the trap widget of the requests
     local failed_pages, reasons = {}, {}
     local total = #titles
-    -- The bar is 100 units from the start and never moves backwards: with photos the pages are the first half and the photos
-    -- (their number is only known after the pages are in) the next 40; without photos the pages take most of it.
-    local PAGES, PROCESS, PHOTOS, COVER, BUILD
-    if opts.images then
-        PAGES, PROCESS, PHOTOS, COVER, BUILD = 50, 2, 40, 3, 5
-    else
-        PAGES, PROCESS, PHOTOS, COVER, BUILD = 85, 3, 0, 5, 7
-    end
+    -- The bar is measured in units of work: a page is 10, a photo 5 at first (half a page), and a page has 5.5 photos
+    -- on average (Kraków: 5.7). The number of photos is only known once the pages are in; the bar then takes the real
+    -- number. How long a photo takes compared with a page differs between devices and networks: the first photos are
+    -- timed against the pages and the rest of the bar is scaled to that. The bar never moves backwards.
+    -- Processing, cover and EPUB take 1% together: the cover starts at 99%.
+    local PAGE_U, PHOTO_U, PHOTOS_PER_PAGE = 10, 5, 5.5
+    local PAGES = total * PAGE_U
     -- a share for the parts of the parts (looked for and, if the user agrees, fetched), only when there are parts
-    local NESTED = parts_label and 8 or 0
-    PAGES = PAGES - NESTED
+    local n_parts = 0
+    for _, g in ipairs(groups) do
+        if g.kind == "parts" then n_parts = #g.titles end
+    end
+    local NESTED = parts_label and n_parts * 14 or 0
+    local PROCESS = (total + 1) * 0.3
+    local PHOTOS = opts.images and (total + 1) * PHOTOS_PER_PAGE * PHOTO_U or 0
+    local COVER = (PAGES + NESTED + PROCESS + PHOTOS) * 0.005
+    local BUILD = COVER
     progress:setTotal(PAGES + NESTED + PROCESS + PHOTOS + COVER + BUILD)
     local spent = 0
     local function spend(units) -- advance by units, remembering what has been used of the current share
@@ -329,10 +342,16 @@ function Download.run(root, groups, opts)
         progress:advance(units)
     end
     -- one page: from the cache of an earlier try, else from the network. Returns page | nil, error | nil (cancelled).
+    local page_seconds, pages_timed = 0, 0
     local function get_page(title)
         if cache.pages[title] then return shallow_copy(cache.pages[title]) end
+        local started = time.to_s(time.now())
         local page, err = Download.fetch_page(lang, title, nil, trap)
         release(trap)
+        if page then
+            page_seconds = page_seconds + (time.to_s(time.now()) - started)
+            pages_timed = pages_timed + 1
+        end
         if page then cache.pages[title] = shallow_copy(page) end
         return page, err
     end
@@ -340,7 +359,10 @@ function Download.run(root, groups, opts)
         if not progress:setLabel(T(_("Page %1 / %2: %3"), i, total, title)) then return nil end
         local page, err = get_page(title)
         if page then
-            if bundle:add(page, title) then page.group = group_of[title] end
+            if bundle:add(page, title) then
+                page.group = group_of[title]
+                if page.group == parts_label then page.group_role = "parts" end
+            end
         elseif err == nil then
             return nil
         else
@@ -409,6 +431,7 @@ function Download.run(root, groups, opts)
                         if page then
                             if bundle:add(page, title) then
                                 page.group = label
+                                page.group_role = "nested"
                                 nested_added = nested_added + 1
                                 added_any = true
                             end
@@ -481,7 +504,12 @@ function Download.run(root, groups, opts)
         end
     end
     local n_fetch = n_images - (next(left_out) and #over or 0)
+    -- the real number of photos replaces the guess
+    local real_photos = n_fetch * PHOTO_U
+    progress:addTotal(real_photos - PHOTOS)
+    PHOTOS = real_photos
     local fetched = 0
+    local photo_seconds, photos_timed, calibrated = 0, 0, false
     local function skip_rest(from)
         if Trapper:confirm(_("Download interrupted.\nCreate the book without the remaining photos?"), _("Cancel"), _("Create")) then
             for j = from, n_images do failed_images[bundle.images[j].path] = true end
@@ -499,9 +527,14 @@ function Download.run(root, groups, opts)
             end
             local data, reason, cancelled = cache.images[img.src], nil, nil
             if not data then
+                local started = time.to_s(time.now())
                 data, reason, cancelled = fetch_image(img.src, img.fallback, trap)
                 release(trap)
-                if data then cache.images[img.src] = data end
+                if data then
+                    cache.images[img.src] = data
+                    photo_seconds = photo_seconds + (time.to_s(time.now()) - started)
+                    photos_timed = photos_timed + 1
+                end
             end
             if data then
                 img.data = data
@@ -512,10 +545,20 @@ function Download.run(root, groups, opts)
                 failed_images[img.path] = true
                 reasons[reason or "unknown"] = true
             end
-            spend(PHOTOS / n_fetch)
+            spend(PHOTO_U)
+            if not calibrated and photos_timed >= 4 and pages_timed >= 1 and page_seconds > 0 then
+                calibrated = true
+                local ratio = (photo_seconds / photos_timed) / (page_seconds / pages_timed)
+                local unit = PAGE_U * math.max(0.15, math.min(2, ratio))
+                logger.info("wikivoyage: a photo takes", string.format("%.2f", ratio), "times as long as a page; unit", unit)
+                local delta = (n_fetch - fetched) * (unit - PHOTO_U)
+                progress:addTotal(delta)
+                PHOTOS = PHOTOS + delta
+                PHOTO_U = unit
+            end
         end
     end
-    spend(PHOTOS - spent) -- no photos found, skipped ones, a rounding rest
+    spend(math.max(0, PHOTOS - spent)) -- no photos found, skipped ones, a rounding rest
     local n_left_out = 0
     for path in pairs(left_out) do
         n_left_out = n_left_out + 1
@@ -564,8 +607,17 @@ function Download.run(root, groups, opts)
         saved = date_text,
         series = "Wikivoyage",
         title = book_title,
-        intro = _("Pages in this book (links between them work offline):"),
-        license = _("Text from Wikivoyage, licensed CC BY-SA. The last page tells how this book was made and lists sources and licenses."),
+        basics = {
+            title = _("How to read this book"),
+            intro = T(N_("This book is a copy of the %1 Wikivoyage page for %2 as it was on %3. It works without internet. Links:",
+                "This book is a copy of the %1 Wikivoyage pages for %2 as they were on %3. It works without internet. Links:", #bundle.pages),
+                language_name(lang), root.title, date_text),
+            items = {
+                _("Underlined text: a page in this book. Tap it to jump there."),
+                _("Dashed underline: a Wikivoyage page that is not in this book. Needs an internet connection."),
+                _("Text followed by a globe: another website. Tap the globe; needs an internet connection."),
+            },
+        },
         description = description,
         about = {
             title = _("About this book"),

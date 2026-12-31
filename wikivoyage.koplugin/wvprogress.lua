@@ -99,8 +99,16 @@ function Progress:close()
     UIManager:close(self)
 end
 
+-- never smaller than before: a correction of the total (the real number of photos) must not move the bar back
 local function fraction(self)
-    return math.max(0, math.min(1, self.done / math.max(self.total, 1)))
+    local f = math.max(0, math.min(1, self.done / math.max(self.total, 1)))
+    self._peak = math.max(self._peak or 0, f)
+    return self._peak
+end
+
+-- What the bar shows (0..1).
+function Progress:fraction()
+    return fraction(self)
 end
 
 function Progress:redraw(force)

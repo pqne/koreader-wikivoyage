@@ -128,7 +128,8 @@ function Net.fetch_children(lang, page)
     return list
 end
 
--- Titles (in the order of the page) of the linked articles that are travel topics or itineraries.
+-- Travel topics and itineraries among the linked articles, in the order of the page: practical advice ("tips") and
+-- background to read ("reading", see Api.topic_kind).
 function Net.fetch_topics(lang, page)
     local Html = require("wvhtml")
     local linked = Html.linked_titles(page.html, page.articles, page.title)
@@ -141,11 +142,24 @@ function Net.fetch_topics(lang, page)
             for title in pairs(Api.parse_topics(t)) do topics[title] = true end
         end
     end
-    local list = {}
+    local found = {}
     for _, title in ipairs(linked) do
-        if topics[title] then list[#list + 1] = title end
+        if topics[title] then found[#found + 1] = title end
     end
-    return list
+    local tips, reading = {}, {}
+    local categories = {}
+    for first = 1, #found, 50 do
+        local batch = {}
+        for i = first, math.min(first + 49, #found) do batch[#batch + 1] = found[i] end
+        local t = get_json(Api.categories_url(lang, batch))
+        if t then
+            for title, list in pairs(Api.parse_categories(t)) do categories[title] = list end
+        end
+    end
+    for _, title in ipairs(found) do
+        if Api.topic_kind(categories[title]) == "reading" then reading[#reading + 1] = title else tips[#tips + 1] = title end
+    end
+    return tips, reading
 end
 
 function Net.search(lang, text)
