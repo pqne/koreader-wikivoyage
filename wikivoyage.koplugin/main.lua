@@ -8,6 +8,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
 local LuaSettings = require("luasettings")
 local Menu = require("ui/widget/menu")
+local Progress = require("wvprogress")
 local NetworkMgr = require("ui/network/manager")
 local Trapper = require("ui/trapper")
 local UIManager = require("ui/uimanager")
@@ -388,7 +389,7 @@ local function restrict(groups, keep)
         for _, t in ipairs(g.titles) do
             if keep[t] then titles[#titles + 1] = t end
         end
-        if #titles > 0 then out[#out + 1] = { label = g.label, titles = titles } end
+        if #titles > 0 then out[#out + 1] = { label = g.label, desc = g.desc, titles = titles } end
     end
     return out
 end
@@ -402,13 +403,13 @@ end
 function Wikivoyage:viewPage(page)
     local sub, go_next, region, other, region_title = Download.candidates(page, self.lang)
     local groups = {}
-    local function add_group(label, titles)
-        if #titles > 0 then groups[#groups + 1] = { label = label, titles = titles } end
+    local function add_group(label, desc, titles)
+        if #titles > 0 then groups[#groups + 1] = { label = label, desc = desc, titles = titles } end
     end
-    add_group(T(_("Parts of %1"), page.title), sub)
-    add_group(T(_("Around %1"), page.title), go_next)
-    add_group(T(_("More from %1"), region_title or ""), region)
-    add_group(_("Other linked pages"), other)
+    add_group(T(_("Parts of %1"), page.title), _("districts and parts"), sub)
+    add_group(T(_("Around %1"), page.title), _("nearby destinations"), go_next)
+    add_group(T(_("More from %1"), region_title or ""), T(_("more from %1"), region_title or ""), region)
+    add_group(_("Other linked pages"), _("other linked pages"), other)
     local all = flatten(groups)
 
     local items = {
@@ -504,7 +505,7 @@ function Wikivoyage:download(page, groups)
             local titles = {}
             for i = 1, math.min(left, #g.titles) do titles[i] = g.titles[i] end
             left = left - #titles
-            cut[#cut + 1] = { label = g.label, titles = titles }
+            cut[#cut + 1] = { label = g.label, desc = g.desc, titles = titles }
         end
         groups = cut
         note = T(_("\n(Limited to %1 pages, see the setting “Most pages per download”.)"), self:maxPages())
@@ -525,12 +526,23 @@ function Wikivoyage:download(page, groups)
 end
 
 function Wikivoyage:runDownload(page, groups)
-    local path, stats = Download.run(page, groups, {
+    local progress = Progress:new{ title = T(_("Downloading %1"), page.title) }
+    self.current_progress = progress -- also lets the flow test cancel it
+    progress:show()
+    local ok, path, stats = pcall(Download.run, page, groups, {
         lang = self.lang,
         dir = self:saveDir(),
         images = self:withImages(),
+        progress = progress,
     })
+    progress:close()
+    self.current_progress = nil
     Trapper:reset()
+    if not ok then
+        logger.warn("wikivoyage: download failed:", path)
+        self:showError(T(_("Could not create the EPUB:\n%1"), tostring(path)))
+        return
+    end
     if not path then
         if stats then
             self:showError(T(_("Could not create the EPUB:\n%1"), tostring(stats)))

@@ -1,0 +1,168 @@
+-- One progress dialog for a whole download: a title bar with a cancel cross, the current step as text and a single bar that
+-- covers pages, photos and the final build (the total grows once the photo count is known). KOReader runtime only.
+--
+-- The dialog also works as the "trap widget" of Trapper:dismissableRunInSubprocess: while a request runs in the background,
+-- tapping the cross calls `dismiss_callback`, which stops that request. Between requests the cancellation is a flag.
+
+local Blitbuffer = require("ffi/blitbuffer")
+local CenterContainer = require("ui/widget/container/centercontainer")
+local Device = require("device")
+local Font = require("ui/font")
+local FrameContainer = require("ui/widget/container/framecontainer")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local ProgressWidget = require("ui/widget/progresswidget")
+local Size = require("ui/size")
+local TextWidget = require("ui/widget/textwidget")
+local TitleBar = require("ui/widget/titlebar")
+local UIManager = require("ui/uimanager")
+local VerticalGroup = require("ui/widget/verticalgroup")
+local VerticalSpan = require("ui/widget/verticalspan")
+local time = require("ui/time")
+local _ = require("gettext")
+local Screen = Device.screen
+
+local Progress = InputContainer:extend{
+    title = "",
+    total = 1,
+    done = 0,
+    -- a bar that changes several times a second is unpleasant on e-ink and every redraw costs time
+    redraw_interval = 0.7,
+}
+
+function Progress:init()
+    self.align = "center"
+    self.dimen = Screen:getSize()
+    self._cancelled = false
+    self._last_redraw = 0
+
+    if Device:hasKeys() then
+        self.key_events.Close = { { Device.input.group.Back } }
+        if Device:hasFewKeys() then self.key_events.Close = { { "Left" } } end
+    end
+
+    local width = math.floor(Screen:getWidth() * 0.85)
+    local inner = width - 2 * Size.padding.large
+    self.title_bar = TitleBar:new{
+        width = width,
+        align = "left",
+        title = self.title,
+        title_shrink_font_to_fit = true,
+        with_bottom_line = true,
+        close_callback = Device:isTouchDevice() and function() self:cancel() end or nil,
+        show_parent = self,
+    }
+    self.label = TextWidget:new{
+        text = "",
+        face = Font:getFace("cfont", 22),
+        max_width = inner,
+    }
+    self.hint = TextWidget:new{
+        text = _("Tap × to cancel"),
+        face = Font:getFace("cfont", 18),
+        max_width = inner,
+    }
+    self.bar = ProgressWidget:new{
+        width = inner,
+        height = Screen:scaleBySize(18),
+        percentage = 0,
+        fillcolor = Blitbuffer.COLOR_BLACK,
+    }
+    self.inner = inner
+    self.group = VerticalGroup:new{
+            align = "center",
+            self.title_bar,
+            VerticalSpan:new{ width = Size.padding.large },
+            self.label,
+            VerticalSpan:new{ width = Size.padding.default },
+            self.bar,
+            VerticalSpan:new{ width = Size.padding.default },
+            self.hint,
+    }
+    self.frame = FrameContainer:new{
+        radius = Size.radius.window,
+        bordersize = Size.border.window,
+        padding = Size.padding.large,
+        background = Blitbuffer.COLOR_WHITE,
+        self.group,
+    }
+    self[1] = CenterContainer:new{ dimen = Screen:getSize(), self.frame }
+end
+
+function Progress:show()
+    UIManager:show(self, "ui")
+    UIManager:forceRePaint()
+end
+
+function Progress:close()
+    UIManager:close(self)
+end
+
+local function fraction(self)
+    return math.max(0, math.min(1, self.done / math.max(self.total, 1)))
+end
+
+function Progress:redraw(force)
+    self.bar:setPercentage(fraction(self))
+    local now = time.to_s(time.now())
+    if not force and now - self._last_redraw < self.redraw_interval then return end
+    self._last_redraw = now
+    UIManager:setDirty(self, "fast", self.frame.dimen)
+end
+
+function Progress:setTotal(n)
+    self.total = n
+    self:redraw()
+end
+
+function Progress:addTotal(n)
+    self.total = self.total + n
+    self:redraw()
+end
+
+-- Shows the current step; returns false once the user has cancelled.
+function Progress:setLabel(text)
+    -- a new widget each time: TextWidget cuts a too long text with an ellipsis only when it is built
+    self.label:free()
+    self.label = TextWidget:new{
+        text = string.format("%d%%  ·  %s", math.floor(fraction(self) * 100 + 0.5), text),
+        face = Font:getFace("cfont", 22),
+        max_width = self.inner,
+    }
+    self.group[3] = self.label
+    self.group:resetLayout()
+    self:redraw()
+    return not self._cancelled
+end
+
+function Progress:advance(n)
+    self.done = math.min(self.total, self.done + (n or 1))
+    self:redraw()
+end
+
+-- After "create without the remaining photos": carry on.
+function Progress:resume()
+    self._cancelled = false
+    self.hint:setText(_("Tap × to cancel"))
+end
+
+function Progress:isCancelled()
+    return self._cancelled
+end
+
+function Progress:cancel()
+    if self._cancelled then return end
+    self._cancelled = true
+    self.hint:setText(_("Stopping…"))
+    UIManager:setDirty(self, "ui", self.frame.dimen)
+    -- ends a request that runs in a Trapper subprocess right now
+    local cb = self.dismiss_callback
+    self.dismiss_callback = nil
+    if cb then cb() end
+end
+
+Progress.onClose = function(self)
+    self:cancel()
+    return true
+end
+
+return Progress

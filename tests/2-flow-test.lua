@@ -49,7 +49,43 @@ step(25, "page view", function()
     items[1].callback() -- Save this page as EPUB (single page, no confirm)
 end)
 
+step(26.5, "progress while downloading", function()
+    UIManager:forceRePaint()
+    shot("3a-progress")
+    logger.info("FLOWTEST progress present:", plugin.current_progress ~= nil)
+end)
+
 step(50, "download result", function()
     UIManager:forceRePaint()
     shot("3-saved-dialog")
+end)
+
+-- a second download of several pages, cancelled with the cross after a few seconds
+step(52, "close the saved dialog and start a bigger download", function()
+    local Trapper = require("ui/trapper")
+    local Download = require("wvdownload")
+    -- the saved dialog is the topmost widget: close it like a tap on "Later"
+    local top = UIManager._window_stack[#UIManager._window_stack].widget
+    if top and top.cancel_callback or top and top.ok_callback then UIManager:close(top) end
+    Trapper:wrap(function()
+        local page = Download.fetch_page("en", "Frankfurt")
+        local _, _, _, other = Download.candidates(page, "en")
+        local titles = {}
+        for i = 1, math.min(25, #other) do titles[i] = other[i] end
+        plugin:runDownload(page, { { label = "Other", titles = titles } })
+    end)
+end)
+
+step(56, "progress of the bigger download", function()
+    shot("4a-progress-running")
+end)
+
+step(58, "cancel with the cross", function()
+    logger.info("FLOWTEST cancelling:", plugin.current_progress ~= nil)
+    if plugin.current_progress then plugin.current_progress:cancel() end
+end)
+
+step(64, "after the cancel", function()
+    shot("4b-after-cancel")
+    logger.info("FLOWTEST progress gone:", plugin.current_progress == nil)
 end)

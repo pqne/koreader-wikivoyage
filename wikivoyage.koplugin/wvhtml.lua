@@ -279,6 +279,7 @@ function Html.rewrite_links(html, ctx)
 end
 
 Html.PHOTO_WIDTH = 500
+Html.MAX_PHOTO_HEIGHT = 1.1 -- of the text width (a page of text is about 1.3 to 1.4 times as high as wide): leaves room for the caption
 
 local IMAGE_EXT = { png = "image/png", jpg = "image/jpeg", jpeg = "image/jpeg", gif = "image/gif", svg = "image/svg+xml" }
 Html.IMAGE_EXT = IMAGE_EXT
@@ -311,7 +312,13 @@ function Html.collect_images(html, lang, registry)
         file = file and Html.decode_entities(file)
         local path = registry.add(src, ext, width, height, file)
         if not path then return "" end
-        return string.format('<img class="wvimg" src="%s" alt=""/>', path)
+        -- A very tall photo would fill the page and push its caption onto the next one: narrow it just enough
+        -- (the figure is 80% of the text width, the photo is shown at 100% of the figure unless it is narrowed here).
+        local style = ""
+        local ratio = height / width
+        local percent = math.floor(math.min(100, 100 * (Html.MAX_PHOTO_HEIGHT / ratio) / 0.8))
+        if percent < 100 then style = string.format(' style="width: %d%%"', percent) end
+        return string.format('<img class="wvimg"%s src="%s" alt=""/>', style, path)
     end))
 end
 

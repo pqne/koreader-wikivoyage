@@ -144,6 +144,11 @@ local img_html = Html.collect_images(table.concat({
 })
 eq(table.concat(reg_calls, " "), "https://thumb.x/a.jpg?utm=1&b=2|jpg|250x100 https://en.wikivoyage.org/img/b.png|png|300x200 https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/A.jpg/500px-A.jpg?utm=1|jpg|250x189 https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/B.jpg/960px-B.jpg|jpg|960x700", "collect_images registry calls")
 has(img_html, '<img class="wvimg" src="images/img1.jpg" alt=""/>', "collect_images rewrites src, size comes from the CSS")
+local tall = Html.collect_images('<img src="//x/t.jpg" width="250" height="500"/>', "en", { add = function() return "images/t.jpg" end })
+has(tall, 'style="width: 68%"', "very tall photos are narrowed so their caption stays on the page")
+local medium = Html.collect_images('<img src="//x/t.jpg" width="333" height="500"/>', "en", { add = function() return "images/t.jpg" end })
+has(medium, 'style="width: 91%"', "a tall photo is narrowed only a few percent")
+lacks(Html.collect_images('<img src="//x/t.jpg" width="400" height="500"/>', "en", { add = function() return "images/t.jpg" end }), "style=", "an ordinary portrait photo keeps the full figure width")
 lacks(img_html, "icon.png", "collect_images drops small images")
 lacks(img_html, "data:", "collect_images drops data URIs")
 lacks(img_html, "webp", "collect_images drops unsupported types")
@@ -234,12 +239,19 @@ eq(top, 4, "ncx top level = index + 2 pages + credits")
 has(by_path["OEBPS/toc.ncx"], 'name="dtb:depth" content="2"', "ncx depth: pages and their main sections only")
 has(by_path["OEBPS/toc.ncx"], "<text>Pages in this book</text>", "ncx index entry")
 lacks(by_path["OEBPS/content.opf"], 'name="cover"', "no cover without cover bytes")
+lacks(by_path["OEBPS/content.opf"], "calibre:series", "no series unless given")
 local opens = select(2, by_path["OEBPS/toc.ncx"]:gsub("<navPoint ", ""))
 local closes = select(2, by_path["OEBPS/toc.ncx"]:gsub("</navPoint>", ""))
 eq(opens, closes, "ncx navPoints balanced")
 lacks(by_path["OEBPS/p001.html"], "wikivoyage.org/wiki/Frankfurt\"", "no source link above the page")
 has(by_path["OEBPS/stylesheet.css"], "div + p", "first paragraphs are not indented")
 has(by_path["OEBPS/index.html"], '<a href="p002.html">Frankfurt/Altstadt</a>', "index lists pages")
+
+local with_series = {}
+for _, fl in ipairs(Epub.build(b, { saved = "2026-12-30", series = "Wikivoyage", cover = "J", description = "A sentence." })) do with_series[fl.path] = fl.data end
+has(with_series["OEBPS/content.opf"], '<meta name="calibre:series" content="Wikivoyage"/>', "series meta")
+has(with_series["OEBPS/content.opf"], '<meta name="cover" content="cover-image"/>', "cover meta stays next to the series")
+has(with_series["OEBPS/content.opf"], "<dc:description>A sentence.</dc:description>", "description from the options")
 
 -- grouped TOC: a group label is a top-level entry, its pages one level below
 b.pages[2].group = "Parts of Frankfurt"

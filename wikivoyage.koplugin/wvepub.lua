@@ -11,11 +11,13 @@ local STYLESHEET = [[
 body { text-align: left; text-indent: 0; }
 p, li, dd, blockquote { text-align: justify; }
 p.wvgroup, p.wvindexhead, figcaption, td, th { text-align: left; }
-h1, h2, h3, h4, h5, h6 { margin-top: 0.7em; margin-bottom: 0.4em; hyphens: none; text-align: start; page-break-after: avoid; page-break-inside: avoid; }
+h1, h2, h3, h4, h5, h6 { margin-top: 0.9em; margin-bottom: 0.4em; hyphens: none; text-align: start; page-break-after: avoid; page-break-inside: avoid; }
 h1 { font-size: 150%; }
-h2 { font-size: 135%; }
-h3 { font-size: 120%; }
-h4 { font-size: 110%; }
+h2 { font-size: 135%; margin-top: 1.9em; margin-bottom: 0.5em; }
+h3 { font-size: 120%; margin-top: 1.4em; }
+h4 { font-size: 110%; margin-top: 1.1em; }
+/* a sub-heading right under a heading (Do / Theaters) needs no extra air */
+div.mw-heading + div.mw-heading h3, div.mw-heading + div.mw-heading h4 { margin-top: 0.3em; }
 h1.wvtitle { page-break-before: always; margin-top: 0; }
 p { margin-top: 0; margin-bottom: 0.4em; text-indent: 1.2em; }
 h1 + p, h2 + p, h3 + p, h4 + p, div + p, figure + p, table + p, ul + p, ol + p, dl + p, blockquote + p, .mw-parser-output > p:first-child { text-indent: 0; }
@@ -37,11 +39,11 @@ p.wvindexhead { font-size: 80%; font-style: italic; text-align: center; }
 .regionlistitem-colorcell { width: 0.6em; }
 .hatnote { font-style: italic; margin-bottom: 0.5em; }
 img { max-width: 100%; }
-img.wvimg { width: 100%; height: auto; }
+img.wvimg { width: 100%; height: auto; page-break-after: avoid; }
 div.cover { text-align: center; page-break-after: always; }
 div.cover img { max-width: 100%; max-height: 100%; }
 figure { width: 80%; margin: 0.5em auto; padding: 0; text-align: center; text-indent: 0; page-break-inside: avoid; }
-figcaption { font-size: 85%; font-style: italic; }
+figcaption { font-size: 85%; font-style: italic; page-break-before: avoid; }
 ]]
 
 local function xhtml(lang, title, body)
@@ -192,6 +194,9 @@ function Epub.build(bundle, opts)
     local spine = { '<itemref idref="index"/>' }
     local nav = { { level = 1, label = opts.index_label or "Pages in this book", src = "index.html" } }
     local meta_cover, guide = "", ""
+    if opts.series then
+        meta_cover = string.format('<meta name="calibre:series" content="%s"/>', esc(opts.series))
+    end
     if opts.cover then
         add("OEBPS/images/cover.jpg", opts.cover, true)
         add("OEBPS/cover.html", xhtml(bundle.lang, book_title,
@@ -199,7 +204,7 @@ function Epub.build(bundle, opts)
         table.insert(manifest, '<item id="cover-image" href="images/cover.jpg" media-type="image/jpeg"/>')
         table.insert(manifest, '<item id="cover" href="cover.html" media-type="application/xhtml+xml"/>')
         table.insert(spine, 1, '<itemref idref="cover"/>')
-        meta_cover = '<meta name="cover" content="cover-image"/>'
+        meta_cover = meta_cover .. '<meta name="cover" content="cover-image"/>'
         guide = '<guide><reference type="cover" title="Cover" href="cover.html"/></guide>'
     end
 
@@ -265,7 +270,7 @@ function Epub.build(bundle, opts)
   </spine>
   %s
 </package>
-]], Html.escape(book_title), esc(uid), esc(bundle.lang), Html.escape(string.format("%d page(s), saved %s", #bundle.pages, opts.saved or "")),
+]], Html.escape(book_title), esc(uid), esc(bundle.lang), Html.escape(opts.description or string.format("Wikivoyage travel guide, %d pages.", #bundle.pages)),
         meta_cover, table.concat(manifest, "\n    "), table.concat(spine, "\n    "), guide))
 
     return files

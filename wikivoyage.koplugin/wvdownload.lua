@@ -11,6 +11,7 @@ local logger = require("logger")
 local util = require("util")
 local _ = require("gettext")
 local T = require("ffi/util").template
+local N_ = _.ngettext
 
 local Download = {}
 
@@ -60,7 +61,7 @@ end
 
 -- Fetches one page in a cancellable subprocess. Returns page | nil, error | nil (cancelled).
 -- with_region: also look up the other articles of the parent region (page.region).
-function Download.fetch_page(lang, title, with_region)
+function Download.fetch_page(lang, title, with_region, trap)
     local completed, ok, value = Trapper:dismissableRunInSubprocess(function()
         local page, err = Net.fetch_page(lang, title)
         if page then
@@ -68,7 +69,7 @@ function Download.fetch_page(lang, title, with_region)
             return true, page
         end
         return false, err
-    end, Trapper.current_widget)
+    end, trap or Trapper.current_widget)
     if not completed then return nil, nil end
     if ok then return value end
     return nil, value or _("Unknown error")
@@ -86,20 +87,47 @@ function Download.search(lang, text)
 end
 
 -- Lead photo of a page for the cover (bytes) or nil; never fails the download.
-local function fetch_lead(lang, title)
+local function fetch_lead(lang, title, trap)
     local completed, data = Trapper:dismissableRunInSubprocess(function()
         return Net.fetch_lead_image(lang, title)
-    end, Trapper.current_widget, true)
+    end, trap or Trapper.current_widget, true)
     if completed and type(data) == "string" and data ~= "" then return data end
 end
 
-local function fetch_image(src)
+local function fetch_image(src, trap)
     local completed, data = Trapper:dismissableRunInSubprocess(function()
         return Net.fetch_image(src)
-    end, Trapper.current_widget, true)
+    end, trap or Trapper.current_widget, true)
     if not completed then return nil, true end
     if type(data) == "string" and data ~= "" then return data end
     return nil
+end
+
+local LANGUAGE_NAMES = {
+    en = _("English"), de = _("German"), es = _("Spanish"), fr = _("French"), it = _("Italian"),
+    pl = _("Polish"), pt = _("Portuguese"), nl = _("Dutch"), sv = _("Swedish"), ru = _("Russian"),
+}
+
+-- "31 Dec 2026", with the month name in KOReader's language (it has no separate date format setting)
+local function format_date(seconds)
+    local ok, datetime = pcall(require, "datetime")
+    local month = os.date("%b", seconds)
+    if ok and datetime.shortMonthTranslation and datetime.shortMonthTranslation[month] then
+        month = datetime.shortMonthTranslation[month]
+    end
+    return string.format("%s %s %s", os.date("%d", seconds):gsub("^0", ""), month, os.date("%Y", seconds))
+end
+
+-- "a", "a and b", "a, b and c"
+local function join_list(list)
+    if #list == 1 then return list[1] end
+    local front = {}
+    for i = 1, #list - 1 do front[i] = list[i] end
+    return T(_("%1 and %2"), table.concat(front, ", "), list[#list])
+end
+
+local function language_name(lang)
+    return LANGUAGE_NAMES[lang] or lang:upper()
 end
 
 -- Version from the plugin's own _meta.lua (nil if it cannot be read).
@@ -112,29 +140,48 @@ local function plugin_version()
     if ok and type(meta) == "table" and meta.version then return "v" .. tostring(meta.version) end
 end
 
+-- Progress reporting used when the caller brings no progress dialog (the tests): text only, through Trapper:info.
+local TextProgress = {}
+TextProgress.__index = TextProgress
+function TextProgress.new() return setmetatable({}, TextProgress) end
+function TextProgress:setTotal() end
+function TextProgress:addTotal() end
+function TextProgress:advance() end
+function TextProgress:resume() end
+function TextProgress:isCancelled() return false end
+function TextProgress:setLabel(text) return Trapper:info(text) end
+
+-- Trapper leaves its callback on the dialog after a request: drop it so a late tap cannot resume the wrong place.
+local function release(trap)
+    if trap then trap.dismiss_callback = nil end
+end
+
 -- root: page table already fetched, groups: further pages to include, as { { label = , titles = {...} }, ... } in
 -- this order (the label becomes a heading level of the table of contents).
--- opts: lang, dir, images (bool). Returns epub path, stats | nil, error message | nil (cancelled).
+-- opts: lang, dir, images (bool), progress (optional dialog, see wvprogress.lua). Returns epub path, stats | nil, error message | nil (cancelled).
 function Download.run(root, groups, opts)
     local lang = opts.lang
     local bundle = Bundle.new(lang)
     bundle:add(root, root.title)
 
-    local titles, group_of = {}, {}
+    local titles, group_of, descs = {}, {}, {}
     for _, g in ipairs(groups) do
+        if g.desc and #g.titles > 0 then descs[#descs + 1] = g.desc end
         for _, t in ipairs(g.titles) do
             titles[#titles + 1] = t
             group_of[t] = g.label
         end
     end
 
+    local progress = opts.progress or TextProgress.new()
+    local trap = opts.progress -- the dialog doubles as the trap widget of the requests
     local failed_pages = {}
     local total = #titles
+    progress:setTotal(total + 3) -- the pages, then processing, cover and building; the photos are added once known
     for i, title in ipairs(titles) do
-        if not Trapper:info(T(_("Downloading page %1 / %2:\n%3\n\nTap to cancel."), i, total, title)) then
-            return nil
-        end
-        local page, err = Download.fetch_page(lang, title)
+        if not progress:setLabel(T(_("Page %1 / %2: %3"), i, total, title)) then return nil end
+        local page, err = Download.fetch_page(lang, title, nil, trap)
+        release(trap)
         if page then
             if bundle:add(page, title) then page.group = group_of[title] end
         elseif err == nil then
@@ -143,58 +190,87 @@ function Download.run(root, groups, opts)
             logger.warn("wikivoyage: failed to fetch", title, err)
             failed_pages[#failed_pages + 1] = title
         end
+        if progress:isCancelled() then return nil end
+        progress:advance()
     end
 
-    if not Trapper:info(_("Processing pages…")) then return nil end
+    if not progress:setLabel(_("Processing pages…")) then return nil end
     bundle:finalize({ images = opts.images })
+    progress:advance()
 
     local failed_images = {}
     local n_images = #bundle.images
+    progress:addTotal(n_images)
+    local function skip_rest(from)
+        if Trapper:confirm(_("Download interrupted.\nCreate the book without the remaining photos?"), _("Cancel"), _("Create")) then
+            for j = from, n_images do failed_images[bundle.images[j].path] = true end
+            progress:resume()
+            return true
+        end
+        return false
+    end
     for i, img in ipairs(bundle.images) do
-        if not Trapper:info(T(_("Downloading image %1 / %2…\n\nTap to cancel."), i, n_images)) then
-            if Trapper:confirm(_("Download interrupted.\nCreate the book without the remaining images?"), _("Cancel"), _("Create")) then
-                for j = i, n_images do failed_images[bundle.images[j].path] = true end
-                break
-            end
+        if not progress:setLabel(T(_("Photo %1 / %2"), i, n_images)) then
+            if skip_rest(i) then break end
             return nil
         end
-        local data, cancelled = fetch_image(img.src)
+        local data, cancelled = fetch_image(img.src, trap)
+        release(trap)
         if data then
             img.data = data
-        elseif cancelled then
-            if Trapper:confirm(_("Download interrupted.\nCreate the book without the remaining images?"), _("Cancel"), _("Create")) then
-                for j = i, n_images do failed_images[bundle.images[j].path] = true end
-                break
-            end
+        elseif cancelled or progress:isCancelled() then
+            if skip_rest(i) then break end
             return nil
         else
             failed_images[img.path] = true
         end
+        progress:advance()
     end
     bundle:drop_images(failed_images)
 
-    Trapper:info(_("Creating cover…"))
+    if not progress:setLabel(_("Creating cover…")) then return nil end
     util.makePath(opts.dir)
-    local book_title = string.format("%s (Wikivoyage %s)", root.title, lang:upper())
+    local book_title = T(_("Wikivoyage %1"), root.title)
+    local group_labels, seen_group = {}, {}
+    for _, p in ipairs(bundle.pages) do
+        if p.group and not seen_group[p.group] then
+            seen_group[p.group] = true
+            group_labels[#group_labels + 1] = p.group
+        end
+    end
     local cover = Cover.render({
         title = root.title,
-        subtitle = string.format("Wikivoyage %s · %s", lang:upper(),
-            T(#bundle.pages == 1 and _("%1 page") or _("%1 pages"), #bundle.pages)),
-        photo = fetch_lead(lang, root.title),
+        lines = group_labels,
+        footer = lang == "en" and "Wikivoyage" or ("Wikivoyage · " .. lang:upper()),
+        photo = fetch_lead(lang, root.title, trap),
         tmp = opts.dir .. "/.wikivoyage-cover.tmp.jpg",
     })
+    release(trap)
+    if progress:isCancelled() then return nil end
+    progress:advance()
 
-    Trapper:info(_("Building EPUB…"))
+    if not progress:setLabel(_("Building EPUB…")) then return nil end
+    local pages_text = T(N_("%1 page", "%1 pages", #bundle.pages), #bundle.pages)
+    local date_text = format_date(os.time())
+    local subject = root.title
+    local description
+    if #descs > 0 then
+        description = T(_("Wikivoyage Travel Guide for %1, including %2. Downloaded %3."), subject, join_list(descs), date_text)
+    else
+        description = T(_("Wikivoyage Travel Guide for %1. Downloaded %2."), subject, date_text)
+    end
     local files = Epub.build(bundle, {
         cover = cover,
-        saved = os.date("%Y-%m-%d"),
+        saved = date_text,
+        series = "Wikivoyage",
         title = book_title,
         intro = _("Pages in this book (links between them work offline):"),
         license = _("Text from Wikivoyage, licensed CC BY-SA. The last page tells how this book was made and lists sources and licenses."),
+        description = description,
         about = {
             title = _("About this book"),
-            text = T(_("This book was generated on %1 from Wikivoyage (%2) with the Wikivoyage plugin for KOReader%3. It contains %4 page(s) as they were when saved. Wikivoyage changes constantly, so check the online pages for current opening hours, prices and safety information."),
-                os.date("%Y-%m-%d"), lang:upper(), plugin_version() and (" " .. plugin_version()) or "", #bundle.pages),
+            text = T(_("This book was downloaded on %1 from the %2 Wikivoyage and assembled by the Wikivoyage plugin for KOReader%3. It contains %4 as they were when saved. Wikivoyage changes constantly, so check the online pages for current opening hours, prices and safety information."),
+                date_text, language_name(lang), plugin_version() and (" " .. plugin_version()) or "", pages_text),
         },
         credits = {
             title = _("Sources and licenses"),
@@ -212,6 +288,8 @@ function Download.run(root, groups, opts)
     local path = opts.dir .. "/" .. filename
     local ok, err = Epub.write(files, path, require("ffi/archiver"))
     if not ok then return nil, err end
+    progress:advance()
+    progress:setLabel(_("Done"))
 
     local n_failed_images = 0
     for _k in pairs(failed_images) do n_failed_images = n_failed_images + 1 end
