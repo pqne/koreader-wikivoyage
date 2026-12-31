@@ -38,12 +38,10 @@ function Bundle:resolve(title)
     return page and page.file or nil
 end
 
--- Cleans every page and rewrites its links. opts.images: keep images (collected in self.images),
--- opts.max_images_per_page (default 40, distinct images), opts.max_images_total (default 400).
+-- Cleans every page and rewrites its links. opts.images: keep images (all of them are collected in self.images, in document
+-- order, with their rank on the first page that shows them; see capped_images for what a limit would leave out).
 function Bundle:finalize(opts)
     opts = opts or {}
-    local max_images = opts.max_images_per_page or 40
-    local max_total = opts.max_images_total or 400
     for _, page in ipairs(self.pages) do
         local html = Html.clean(page.html, { images = opts.images })
         html = Html.rewrite_links(html, {
@@ -52,12 +50,12 @@ function Bundle:finalize(opts)
             resolve = function(title) return self:resolve(title) end,
         })
         if opts.images then
-            local count, seen = 0, {}
+            local rank = 0
             html = Html.collect_images(html, self.lang, {
                 add = function(src, ext, _, _, file, fallback)
                     local img = self.image_by_src[src]
                     if not img then
-                        if count >= max_images or #self.images >= max_total then return nil end
+                        rank = rank + 1
                         local n = #self.images + 1
                         img = {
                             path = string.format("images/img%05d.%s", n, ext),
@@ -65,13 +63,11 @@ function Bundle:finalize(opts)
                             file = file,
                             fallback = fallback,
                             mime = Html.IMAGE_EXT[ext],
+                            order = n,
+                            rank = rank,
                         }
                         self.images[n] = img
                         self.image_by_src[src] = img
-                    end
-                    if not seen[img.path] then -- the same photo twice on a page counts once
-                        seen[img.path] = true
-                        count = count + 1
                     end
                     return img.path
                 end,
@@ -80,6 +76,15 @@ function Bundle:finalize(opts)
         page.body = html
         page.html = nil
     end
+end
+
+-- The images beyond a limit: more than per_page distinct new photos on their page, or beyond the total (document order).
+function Bundle:capped_images(per_page, total)
+    local over = {}
+    for _, img in ipairs(self.images) do
+        if img.rank > per_page or img.order > total then over[#over + 1] = img end
+    end
+    return over
 end
 
 -- failed: set of image paths that could not be downloaded.

@@ -1,3 +1,5 @@
+-- The cover is 600 px wide; the height follows opts.ratio (width / height of the screen it is made for, limited to the range of
+-- the usual book and e-reader shapes) or is 900 px (the classic 2:3 book cover).
 -- Renders the cover image of a guide with KOReader's own widgets: the lead photo of the page (cover-cropped, as square as the
 -- text below allows) above a black rule, then the big title, the groups of the book packed into as few small lines as possible
 -- (separated by a dot) and the word Wikivoyage. Returns JPEG bytes. KOReader runtime only.
@@ -12,9 +14,9 @@ local logger = require("logger")
 
 local Cover = {}
 
-local W, H = 600, 900
+local W = 600
 local MARGIN = 44
-local PHOTO_HEIGHTS = { 600, 570, 540, 500, 470 } -- square first
+local PHOTO_HEIGHTS = { 600, 570, 540, 500, 470, 440, 400 } -- square first
 local TITLE_START = 88
 local TITLE_MIN = 72 -- the photo gives way (down the list above) before the title gets smaller than this
 local BOTTOM = 56 -- whitespace under the last line
@@ -106,10 +108,16 @@ local function fit(opts, area_h, min_size)
     return items, footer, gap, total, size
 end
 
+local function cover_height(ratio)
+    if not ratio then return 900 end
+    return math.floor(W / math.max(0.62, math.min(0.78, ratio)) + 0.5)
+end
+
 -- opts: title, lines (array of strings), footer, photo (bytes or nil), tmp (writable temp file path).
 -- Returns JPEG bytes or nil.
 function Cover.render(opts)
     local ok, result = pcall(function()
+        local H = cover_height(opts.ratio)
         local bb = Blitbuffer.new(W, H, Blitbuffer.TYPE_BBRGB32)
         bb:fill(Blitbuffer.COLOR_WHITE)
 

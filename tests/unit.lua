@@ -303,19 +303,18 @@ for _, fl in ipairs(Epub.build(b, { saved = "2026-12-30" })) do with_photo[fl.pa
 has(with_photo["OEBPS/credits.html"], 'href="https://commons.wikimedia.org/wiki/File:Alte_Oper_%26_UBS.jpg"', "credits photo link uses File: on Commons")
 has(with_photo["OEBPS/credits.html"], ">Alte Oper &amp; UBS.jpg<", "credits photo name without namespace")
 
--- a page with many photos keeps all of them (the first cap of 10 dropped the photos of the later sections), and the same photo
--- twice counts once
+-- every photo of a big page is collected; the limits only tell which ones would be left out
 local many = Bundle.new("en")
 local imgs = {}
 for i = 1, 25 do imgs[#imgs + 1] = string.format('<img src="//x/p%d.jpg" width="250" height="100"/>', i) end
 imgs[#imgs + 1] = '<img src="//x/p1.jpg" width="250" height="100"/>'
 many:add(mkpage("Big", table.concat(imgs, "")), "Big")
 many:finalize({ images = true })
-eq(#many.images, 25, "all 25 distinct photos of a big page are kept")
-local capped = Bundle.new("en")
-capped:add(mkpage("Big", table.concat(imgs, "")), "Big")
-capped:finalize({ images = true, max_images_per_page = 5 })
-eq(#capped.images, 5, "the per-page cap still works")
+eq(#many.images, 25, "all 25 distinct photos of a big page are collected")
+eq(#many:capped_images(40, 400), 0, "nothing is over a generous limit")
+eq(#many:capped_images(10, 400), 15, "a per-page limit of 10 leaves 15 out")
+eq(#many:capped_images(40, 20), 5, "a total limit of 20 leaves 5 out")
+eq(many:capped_images(10, 400)[1].order, 11, "the photos after the first ten are the ones left out")
 
 -- failed image is removed again
 b:drop_images({ ["images/img00001.jpg"] = true })

@@ -88,6 +88,20 @@ if images then
     check(retried and retried.failed_images == 0, "a retry with the cache fetches the missing photos")
 end
 
+-- the photo limits: over the limit the user is asked; "only N" leaves the rest out, "all" downloads everything
+if images then
+    local Trapper = require("ui/trapper")
+    local real_confirm = Trapper.confirm
+    local asked = 0
+    Trapper.confirm = function() asked = asked + 1; return false end
+    local _, limited = Download.run(root, groups, { lang = lang, dir = outdir, images = true, max_photos_page = 2, progress = progress })
+    check(asked == 1 and limited.left_out_images > 0 and limited.failed_images == 0, "over the photo limit the user is asked once; 'only N' leaves the rest out (" .. tostring(limited.left_out_images) .. " left out)")
+    Trapper.confirm = function() asked = asked + 1; return true end
+    local _, all = Download.run(root, groups, { lang = lang, dir = outdir, images = true, max_photos_page = 2, progress = progress })
+    check(all.left_out_images == 0 and all.images > limited.images, "'all' downloads every photo")
+    Trapper.confirm = real_confirm
+end
+
 local DocumentRegistry = require("document/documentregistry")
 local doc = DocumentRegistry:openDocument(path)
 check(doc, "crengine opens the EPUB")

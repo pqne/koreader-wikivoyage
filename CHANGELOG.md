@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+- Photo limits are settings (photos per page and per book, on the start screen when photos are on). When they would leave photos out, the download asks once: only the first N or all of them. Photos left out are reported.
+- The cover follows the screen's shape (3:4 screens get a 600x800 cover); the setting "Cover shape" switches back to the classic 2:3.
+
 ## 0.4.1
 - Fix: photos of the later sections of a big page (Do, Eat, ...) were missing because a page was limited to its first 10 photos; the limit is now 40 distinct photos per page and 400 per book.
 

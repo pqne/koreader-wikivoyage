@@ -31,6 +31,8 @@ local REGIONS = {
 }
 
 local MAX_PAGES_CHOICES = { 20, 40, 60, 100 }
+local PHOTOS_PAGE_CHOICES = { 10, 20, 40, 80, 160 }
+local PHOTOS_BOOK_CHOICES = { 100, 200, 400, 800 }
 
 local WVMenu = Menu:extend{
     is_borderless = true,
@@ -124,6 +126,30 @@ function Wikivoyage:maxPages()
     return self.settings:readSetting("max_pages", 60)
 end
 
+function Wikivoyage:photosPerPage()
+    return self.settings:readSetting("photos_per_page", 40)
+end
+
+function Wikivoyage:photosPerBook()
+    return self.settings:readSetting("photos_per_book", 400)
+end
+
+local function next_choice(choices, current)
+    local nextv = choices[1]
+    for i, v in ipairs(choices) do
+        if v == current then nextv = choices[i % #choices + 1] end
+    end
+    return nextv
+end
+
+-- Width / height of this device's screen in portrait (nil when the user wants the classic 2:3 cover).
+function Wikivoyage:coverRatio()
+    if self.settings:readSetting("cover_shape", "screen") ~= "screen" then return nil end
+    local Screen = require("device").screen
+    local w, h = Screen:getWidth(), Screen:getHeight()
+    return math.min(w, h) / math.max(w, h)
+end
+
 function Wikivoyage:withImages()
     return self.settings:isTrue("images")
 end
@@ -214,6 +240,32 @@ function Wikivoyage:viewHome()
         text = T(_("Include photos: %1"), self:withImages() and _("yes") or _("no")),
         callback = function()
             self.settings:saveSetting("images", not self:withImages())
+            self.settings:flush()
+            self:viewHome()
+        end,
+    })
+    if self:withImages() then
+        table.insert(items, {
+            text = T(_("Photos per page: %1"), self:photosPerPage()),
+            callback = function()
+                self.settings:saveSetting("photos_per_page", next_choice(PHOTOS_PAGE_CHOICES, self:photosPerPage()))
+                self.settings:flush()
+                self:viewHome()
+            end,
+        })
+        table.insert(items, {
+            text = T(_("Photos per book: %1"), self:photosPerBook()),
+            callback = function()
+                self.settings:saveSetting("photos_per_book", next_choice(PHOTOS_BOOK_CHOICES, self:photosPerBook()))
+                self.settings:flush()
+                self:viewHome()
+            end,
+        })
+    end
+    table.insert(items, {
+        text = T(_("Cover shape: %1"), self:coverRatio() and _("fits this screen") or _("classic (2:3)")),
+        callback = function()
+            self.settings:saveSetting("cover_shape", self:coverRatio() and "classic" or "screen")
             self.settings:flush()
             self:viewHome()
         end,
@@ -546,6 +598,9 @@ function Wikivoyage:runDownload(page, groups, cache)
         lang = self.lang,
         dir = self:saveDir(),
         images = self:withImages(),
+        cover_ratio = self:coverRatio(),
+        max_photos_page = self:photosPerPage(),
+        max_photos_total = self:photosPerBook(),
         progress = progress,
         cache = cache,
     })
@@ -577,6 +632,9 @@ function Wikivoyage:runDownload(page, groups, cache)
     end
     if stats.failed_images > 0 then
         text = text .. "\n" .. T(N_("%1 photo could not be downloaded.", "%1 photos could not be downloaded.", stats.failed_images), stats.failed_images)
+    end
+    if stats.left_out_images > 0 then
+        text = text .. "\n" .. T(N_("%1 photo left out because of your photo limit.", "%1 photos left out because of your photo limit.", stats.left_out_images), stats.left_out_images)
     end
     if failed and #stats.reasons > 0 then
         text = text .. "\n" .. T(_("Reason: %1"), table.concat(stats.reasons, ", "))

@@ -19,15 +19,19 @@ local samples = {
     { name = "single", title = "Kraków/Old Town", lines = {}, footer = "Wikivoyage" },
     { name = "long", title = "Bosnia and Herzegovina: Sarajevo and the surrounding mountains", lines = { "Parts of Sarajevo", "Around Sarajevo", "More from Federation of Bosnia and Herzegovina" }, footer = "Wikivoyage · DE" },
 }
-for _, sample in ipairs(samples) do
+-- classic 2:3 (no ratio) and the shapes of real e-ink screens: 3:4 (0.75), 0.74 (1072x1448) and 9:16 clamped to 0.62..0.78
+local shapes = { { "classic", nil }, { "r075", 0.75 }, { "r062", 0.5625 } }
+for _, shape in ipairs(shapes) do
+ for _, sample in ipairs(samples) do
     for _, with_photo in ipairs({ true, false }) do
         if photo or not with_photo then
-            local data = Cover.render({ title = sample.title, lines = sample.lines, footer = sample.footer, photo = with_photo and photo or nil, tmp = outdir .. "/cover.tmp.jpg" })
+            local data = Cover.render({ title = sample.title, lines = sample.lines, footer = sample.footer, photo = with_photo and photo or nil, ratio = shape[2], tmp = outdir .. "/cover.tmp.jpg" })
             assert(data and #data > 1000, "cover " .. sample.name)
-            local out = assert(io.open(string.format("%s/cover-%s-%s.jpg", outdir, sample.name, with_photo and "photo" or "plain"), "wb"))
+            local out = assert(io.open(string.format("%s/cover-%s-%s-%s.jpg", outdir, sample.name, with_photo and "photo" or "plain", shape[1]), "wb"))
             out:write(data)
             out:close()
         end
     end
+ end
 end
 print("done")

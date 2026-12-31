@@ -241,6 +241,26 @@ function Download.run(root, groups, opts)
 
     local failed_images = {}
     local n_images = #bundle.images
+    local per_page, per_book = opts.max_photos_page or 40, opts.max_photos_total or 400
+    -- Photos beyond the user's limits: ask once whether to download them all (the limits can be changed on the start screen).
+    local left_out = {}
+    local over = bundle:capped_images(per_page, per_book)
+    if #over > 0 then
+        local keep_n = n_images - #over
+        local all = false
+        if opts.progress then
+            all = Trapper:confirm(
+                T(_("This book has %1 photos, but your limits (%2 per page, %3 per book) allow %4.\n\nDownload all %1 photos? The limits can be changed on the Wikivoyage start screen."),
+                    n_images, per_page, per_book, keep_n),
+                T(_("Only %1"), keep_n), T(_("All %1"), n_images))
+            progress:resume()
+        end
+        if not all then
+            for _, img in ipairs(over) do left_out[img.path] = true end
+        end
+    end
+    local n_fetch = n_images - (next(left_out) and #over or 0)
+    local fetched = 0
     local function skip_rest(from)
         if Trapper:confirm(_("Download interrupted.\nCreate the book without the remaining photos?"), _("Cancel"), _("Create")) then
             for j = from, n_images do failed_images[bundle.images[j].path] = true end
@@ -250,28 +270,36 @@ function Download.run(root, groups, opts)
         return false
     end
     for i, img in ipairs(bundle.images) do
-        if not progress:setLabel(T(_("Photo %1 / %2"), i, n_images)) then
-            if skip_rest(i) then break end
-            return nil
+        if not left_out[img.path] then
+            fetched = fetched + 1
+            if not progress:setLabel(T(_("Photo %1 / %2"), fetched, n_fetch)) then
+                if skip_rest(i) then break end
+                return nil
+            end
+            local data, reason, cancelled = cache.images[img.src], nil, nil
+            if not data then
+                data, reason, cancelled = fetch_image(img.src, img.fallback, trap)
+                release(trap)
+                if data then cache.images[img.src] = data end
+            end
+            if data then
+                img.data = data
+            elseif cancelled or progress:isCancelled() then
+                if skip_rest(i) then break end
+                return nil
+            else
+                failed_images[img.path] = true
+                reasons[reason or "unknown"] = true
+            end
+            spend(PHOTOS / n_fetch)
         end
-        local data, reason, cancelled = cache.images[img.src], nil, nil
-        if not data then
-            data, reason, cancelled = fetch_image(img.src, img.fallback, trap)
-            release(trap)
-            if data then cache.images[img.src] = data end
-        end
-        if data then
-            img.data = data
-        elseif cancelled or progress:isCancelled() then
-            if skip_rest(i) then break end
-            return nil
-        else
-            failed_images[img.path] = true
-            reasons[reason or "unknown"] = true
-        end
-        spend(PHOTOS / n_images)
     end
     spend(PHOTOS - spent) -- no photos found, skipped ones, a rounding rest
+    local n_left_out = 0
+    for path in pairs(left_out) do
+        n_left_out = n_left_out + 1
+        failed_images[path] = true -- dropped from the pages like a failed one, but not counted as a failure below
+    end
     bundle:drop_images(failed_images)
 
     if not progress:setLabel(_("Creating cover…")) then return nil end
@@ -294,6 +322,7 @@ function Download.run(root, groups, opts)
         lines = group_labels,
         footer = lang == "en" and "Wikivoyage" or ("Wikivoyage · " .. lang:upper()),
         photo = lead,
+        ratio = opts.cover_ratio,
         tmp = opts.dir .. "/.wikivoyage-cover.tmp.jpg",
     })
     if progress:isCancelled() then return nil end
@@ -343,14 +372,16 @@ function Download.run(root, groups, opts)
 
     local n_failed_images = 0
     for _k in pairs(failed_images) do n_failed_images = n_failed_images + 1 end
+    n_failed_images = n_failed_images - n_left_out
     local reason_list = {}
     for r in pairs(reasons) do reason_list[#reason_list + 1] = r end
     table.sort(reason_list)
     return path, {
         pages = #bundle.pages,
         failed_pages = failed_pages,
-        images = n_images - n_failed_images,
+        images = n_images - n_failed_images - n_left_out,
         failed_images = n_failed_images,
+        left_out_images = n_left_out,
         reasons = reason_list,
         cache = cache,
     }
