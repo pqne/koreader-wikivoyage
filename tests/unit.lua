@@ -1,0 +1,299 @@
+-- Unit tests for the pure modules (wvhtml, wvapi, wvbundle, wvepub). Plain LuaJIT, no KOReader needed:
+--   luajit tests/unit.lua [path/to/wikivoyage.koplugin]
+local plugin = arg[1] or (arg[0]:gsub("tests/[^/]*$", "") .. "wikivoyage.koplugin")
+package.path = plugin .. "/?.lua;" .. package.path
+
+local Html = require("wvhtml")
+local Api = require("wvapi")
+local Bundle = require("wvbundle")
+local Epub = require("wvepub")
+
+local failures, count = 0, 0
+local function eq(actual, expected, name)
+    count = count + 1
+    if actual ~= expected then
+        failures = failures + 1
+        print(string.format("FAIL %s\n  expected: %s\n  actual:   %s", name, tostring(expected), tostring(actual)))
+    end
+end
+local function has(s, needle, name)
+    count = count + 1
+    if not s:find(needle, 1, true) then
+        failures = failures + 1
+        print(string.format("FAIL %s: %q not found in\n%s", name, needle, s))
+    end
+end
+local function lacks(s, needle, name)
+    count = count + 1
+    if s:find(needle, 1, true) then
+        failures = failures + 1
+        print(string.format("FAIL %s: %q must not be in\n%s", name, needle, s))
+    end
+end
+
+-- entities and titles
+eq(Html.decode_entities("a &amp; b &#95; &#x41; &nbsp;|&unknown;"), "a & b _ A \194\160|&unknown;", "decode_entities")
+eq(Html.escape_attr('a<b>&"'), "a&lt;b&gt;&amp;&quot;", "escape_attr")
+local t, f = Html.title_from_href("/wiki/Frankfurt/S%C3%BCd#Eat_%26_drink")
+eq(t, "Frankfurt/Süd", "title_from_href title")
+eq(f, "Eat_&_drink", "title_from_href fragment keeps the id form")
+eq(Html.title_from_href("/w/index.php?title=X"), nil, "title_from_href other path")
+eq(Html.title_from_href("https://example.org/wiki/X"), nil, "title_from_href absolute")
+eq((Html.title_from_href("/wiki/Rail_travel_in_Germany?action=x")), "Rail travel in Germany", "title_from_href query")
+eq(Html.wiki_url("de", "Frankfurt am Main/Süd"), "https://de.wikivoyage.org/wiki/Frankfurt_am_Main/S%C3%BCd", "wiki_url")
+local lang, title = Html.parse_wiki_url("https://en.wikivoyage.org/wiki/Frankfurt/Altstadt#Eat")
+eq(lang .. "|" .. title, "en|Frankfurt/Altstadt", "parse_wiki_url")
+eq(Html.parse_wiki_url("https://en.wikipedia.org/wiki/Berlin"), nil, "parse_wiki_url wikipedia")
+
+-- linked_titles
+local articles = { ["Hesse"] = true, ["Berlin"] = true, ["Frankfurt/Altstadt"] = true, ["Frankfurt"] = true }
+local list = Html.linked_titles(
+    '<a href="/wiki/Hesse">h</a> <a href="/wiki/Frankfurt">self</a> <a href="/wiki/Hesse#x">dup</a>'
+    .. '<a href="/wiki/Wikivoyage:Help">help</a><a href="/wiki/Frankfurt/Altstadt" title="x">a</a>'
+    .. '<a href="/w/index.php?title=Gone&amp;redlink=1" class="new">gone</a><a href="#top">top</a>',
+    articles, "Frankfurt")
+eq(table.concat(list, "|"), "Hesse|Frankfurt/Altstadt", "linked_titles filters self, duplicates, non-articles")
+
+-- section_links
+local sect = '<h2 id="See">See</h2><a href="/wiki/Hesse">h</a><h2 id="Go_next">Go next</h2><a href="/wiki/Berlin">b</a> <a href="/wiki/Frankfurt/Altstadt">a</a><h2 id="Cope">Cope</h2><a href="/wiki/Hesse">h2</a>'
+eq(table.concat(Html.section_links(sect, { Go_next = true }, articles, "Frankfurt"), "|"), "Berlin|Frankfurt/Altstadt", "section_links takes only the named section")
+eq(#Html.section_links(sect, { Missing = true }, articles, "Frankfurt"), 0, "section_links unknown section")
+
+-- remove_elements with nesting
+local nested = '<p>a</p><div class="x"><div>inner</div><span>s</span></div><div class="keep">k</div>'
+eq(Html._remove_elements(nested, "div", function(a) return a:find('class="x"', 1, true) ~= nil end),
+    '<p>a</p><div class="keep">k</div>', "remove_elements nested")
+
+-- clean
+local page = table.concat({
+    '<style>.x{color:red}</style><meta property="mw:PageProp/toc" /><link rel="x" href="y" />',
+    '<div class="mw-heading mw-heading2"><h2 id="Eat">Eat</h2></div>',
+    '<bdi class="vcard"><span class="noprint listing-coordinates"><span class="geo"><abbr>1</abbr></span></span>',
+    '<span title="See this element on the map"><a class="mw-kartographer-maplink" data-lat="1" href="/wiki/Special:Map/1">3</a></span>',
+    '<span class="fn org listing-name" style="x:y"><b>Cafe</b></span>',
+    '<abbr title="phone" class="listing-phone-symbol">\226\152\143</abbr> 123',
+    '<span class="noprint listing-sister-icons"><a href="https://w"><img src="//x/y.png" width="15" height="15"/></a></span>',
+    '<span class="listing-metadata"><span class="listing-metadata-items"></span></span></bdi>',
+    '<figure class="mw-kartographer-container"><img src="https://maps.wikimedia.org/img/a.png" width="400" height="300"/></figure>',
+    '<figure typeof="mw:File/Thumb"><a href="/wiki/File:A.jpg"><img src="//thumb/a.jpg" width="250" height="100" srcset="x 2x" loading="lazy"/></a><figcaption>Cap</figcaption></figure>',
+    '<a class="mw-kartographer-maplink" data-x="1"></a><pre></pre>',
+}, "\n")
+local cleaned = Html.clean(page, { images = false })
+lacks(cleaned, "<style", "clean removes style")
+lacks(cleaned, "<meta", "clean removes meta")
+lacks(cleaned, "listing-coordinates", "clean removes coordinates")
+lacks(cleaned, "listing-sister-icons", "clean removes sister icons")
+lacks(cleaned, "listing-metadata", "clean removes metadata")
+lacks(cleaned, "See this element", "clean removes map markers")
+lacks(cleaned, "<figure", "clean without images removes figures")
+lacks(cleaned, "<img", "clean without images removes img")
+lacks(cleaned, "style=", "clean removes style attributes")
+lacks(cleaned, "kartographer", "clean removes empty map anchors")
+lacks(cleaned, "<pre>", "clean removes empty pre")
+lacks(Html.clean("<p>\n</p><p>text</p>", {}), "<p>\n</p>", "clean removes empty paragraphs")
+lacks(cleaned, "\226\152\143", "clean replaces phone sign")
+has(cleaned, "Tel. 123", "clean phone text")
+has(cleaned, '<h2 id="Eat">', "clean keeps headings")
+has(cleaned, "<b>Cafe</b>", "clean keeps listing name")
+local with_images = Html.clean(page, { images = true })
+has(with_images, "<figure typeof=", "clean with images keeps photo figures")
+lacks(with_images, "maps.wikimedia.org", "clean with images drops map figures")
+lacks(with_images, "<a href=\"/wiki/File", "clean unwraps image links")
+has(with_images, '<img data-file="File:A.jpg"', "clean keeps the file name on the image")
+
+-- rewrite_links
+local resolve = function(tt) if tt == "Hesse" then return "p002.html" end end
+local rw = Html.rewrite_links(table.concat({
+    '<a href="/wiki/Hesse#Get_in" title="Hesse">H</a>',
+    '<a href="/wiki/Berlin">B</a>',
+    '<a href="/wiki/Wikivoyage:Help">W</a>',
+    '<a href="/wiki/Special:Map/1/2/en">M</a>',
+    '<a href="/w/index.php?title=X&amp;action=edit&amp;redlink=1" class="new">R</a>',
+    '<a href="#Eat">E</a>',
+    '<a rel="nofollow" class="external text" href="https://example.org/?a=1&amp;b=2">X</a>',
+    '<a href="//en.wikipedia.org/wiki/Y">Y</a>',
+    '<a href="tel:+49123">T</a>',
+    '<a id="anchor-only">N</a>',
+}, "\n"), { lang = "en", resolve = resolve, articles = articles })
+has(rw, '<a href="p002.html#Get_in">H</a>', "rewrite internal with fragment")
+has(rw, '<a href="https://en.wikivoyage.org/wiki/Berlin">B</a>', "rewrite article outside bundle")
+has(rw, '<a class="nolink">W</a>', "rewrite non-article namespace")
+has(rw, '<a class="nolink">M</a>', "rewrite special page")
+has(rw, '<a class="nolink">R</a>', "rewrite red link")
+has(rw, '<a href="#Eat">E</a>', "rewrite same-page anchor untouched")
+has(rw, 'href="https://example.org/?a=1&amp;b=2"', "rewrite external untouched")
+has(rw, '<a href="https://en.wikipedia.org/wiki/Y">Y</a>', "rewrite protocol-relative")
+has(rw, '<a href="tel:+49123">T</a>', "rewrite tel untouched")
+has(rw, '<a id="anchor-only">N</a>', "rewrite anchor without href untouched")
+
+-- images
+local reg_calls = {}
+local img_html = Html.collect_images(table.concat({
+    '<img src="//thumb.x/a.jpg?utm=1&amp;b=2" width="250" height="100" class="c"/>',
+    '<img src="//thumb.x/icon.png" width="15" height="15"/>',
+    '<img src="data:image/png;base64,xx" width="100" height="100"/>',
+    '<img src="/media/x.webp" width="100" height="100"/>',
+    '<img src="/img/b.png" width="300" height="200"/>',
+    '<img src="//upload.wikimedia.org/wikipedia/commons/thumb/4/47/A.jpg/250px-A.jpg?utm=1" width="250" height="189"/>',
+    '<img src="//upload.wikimedia.org/wikipedia/commons/thumb/4/47/B.jpg/960px-B.jpg" width="960" height="700"/>',
+}, ""), "en", {
+    add = function(src, ext, w, h)
+        reg_calls[#reg_calls + 1] = src .. "|" .. ext .. "|" .. w .. "x" .. h
+        return "images/img" .. #reg_calls .. "." .. ext
+    end,
+})
+eq(table.concat(reg_calls, " "), "https://thumb.x/a.jpg?utm=1&b=2|jpg|250x100 https://en.wikivoyage.org/img/b.png|png|300x200 https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/A.jpg/500px-A.jpg?utm=1|jpg|250x189 https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/B.jpg/960px-B.jpg|jpg|960x700", "collect_images registry calls")
+has(img_html, '<img class="wvimg" src="images/img1.jpg" alt=""/>', "collect_images rewrites src, size comes from the CSS")
+lacks(img_html, "icon.png", "collect_images drops small images")
+lacks(img_html, "data:", "collect_images drops data URIs")
+lacks(img_html, "webp", "collect_images drops unsupported types")
+
+local seen_file
+Html.collect_images('<img data-file="File:Old Town &amp; Rynek.jpg" src="//thumb/p.jpg" width="250" height="100"/>', "en", {
+    add = function(_, _, _, _, file) seen_file = file; return "images/x.jpg" end,
+})
+eq(seen_file, "File:Old Town & Rynek.jpg", "collect_images passes the file name")
+
+-- API parsing
+local fake_null = function() end -- what JSON.decode gives for null
+local parsed = assert(Api.parse_page({
+    parse = {
+        title = "Frankfurt", pageid = 11981, revid = 5,
+        displaytitle = '<span class="x">Frank<i>furt</i></span>',
+        text = { ["*"] = "<p>x</p>" },
+        tocdata = { sections = { { tocLevel = 1, line = "Eat &amp; <i>Drink</i>", number = "1", anchor = "Eat_&_Drink" } } },
+        links = { { ns = 0, exists = "", ["*"] = "Hesse" }, { ns = 0, ["*"] = "Missing" }, { ns = 4, exists = "", ["*"] = "Wikivoyage:X" } },
+        redirects = { { from = "Frankfurt am Main", to = "Frankfurt" } },
+        properties = { { name = "wikibase_item", ["*"] = "Q1" }, { name = "geocrumb-is-in", ["*"] = 19516 } },
+    },
+}))
+eq(parsed.title, "Frankfurt", "parse_page title")
+eq(parsed.displaytitle, "Frankfurt", "parse_page displaytitle plain")
+eq(parsed.sections[1].line, "Eat & Drink", "parse_page section line")
+eq(parsed.parent_id, 19516, "parse_page parent id")
+eq(tostring(parsed.articles["Hesse"]), "true", "parse_page article exists")
+eq(tostring(parsed.articles["Missing"]), "nil", "parse_page red link")
+eq(tostring(parsed.articles["Wikivoyage:X"]), "nil", "parse_page other namespace")
+eq(parsed.redirects[1].from, "Frankfurt am Main", "parse_page redirect")
+local nulls = assert(Api.parse_page({ parse = { title = "T", text = "<p/>", tocdata = fake_null, links = fake_null, redirects = fake_null } }))
+eq(#nulls.sections + #nulls.redirects, 0, "parse_page tolerates null fields")
+eq(select(2, Api.parse_page({ error = { info = "The page you specified doesn't exist." } })), "The page you specified doesn't exist.", "parse_page error")
+local found = assert(Api.parse_search({ query = { search = { { title = "A", snippet = '<span class="searchmatch">A</span> city' } } } }))
+eq(found[1].snippet, "A city", "parse_search snippet")
+eq(Api.parse_parent_title({ query = { pages = { ["19516"] = { title = "Małopolskie" } } } }), "Małopolskie", "parse_parent_title")
+eq(table.concat(Api.parse_members({ query = { categorymembers = { { title = "Kraków" }, { title = "Zakopane" } } } }), "|"), "Kraków|Zakopane", "parse_members")
+has(Api.members_url("en", "Małopolskie"), "cmtitle=Category%3AMa", "members_url")
+has(Api.page_url("de", "Frankfurt am Main"), "https://de.wikivoyage.org/w/api.php?", "page_url host")
+has(Api.page_url("de", "Frankfurt am Main"), "page=Frankfurt%20am%20Main", "page_url title encoding")
+
+-- bundle + epub
+local function mkpage(ttl, html, extra)
+    local p = { title = ttl, pageid = 1, revid = 2, html = html, sections = {}, articles = { Hesse = true, Frankfurt = true, ["Frankfurt/Altstadt"] = true }, redirects = {} }
+    for k, v in pairs(extra or {}) do p[k] = v end
+    return p
+end
+local b = Bundle.new("en")
+assert(b:add(mkpage("Frankfurt",
+    '<p><a href="/wiki/Frankfurt/Altstadt#Eat">Alt</a> <a href="/wiki/Frankfurt_am_Main">fam</a> <a href="/wiki/Hesse">H</a></p>'
+    .. '<figure typeof="mw:File/Thumb"><img src="//thumb/p.jpg" width="250" height="100"/></figure>',
+    { sections = { { level = 1, number = "1", line = "Understand", anchor = "Understand" }, { level = 2, number = "1.1", line = "Districts", anchor = "Districts" }, { level = 3, number = "1.1.1", line = "Deep", anchor = "Deep" } } }),
+    "Frankfurt"))
+assert(b:add(mkpage("Frankfurt/Altstadt", "<p><a href=\"/wiki/Frankfurt\">up</a></p>"), "Frankfurt/Altstadt"))
+eq(b:add(mkpage("Frankfurt", "<p>dup</p>"), "Frankfurt am Main"), false, "bundle rejects duplicate (redirect)")
+eq(b:resolve("Frankfurt am Main"), "p001.html", "bundle alias resolves")
+eq(b:resolve("Hesse"), nil, "bundle unknown title")
+b:finalize({ images = true })
+eq(#b.images, 1, "bundle collected one image")
+has(b.pages[1].body, '<a href="p002.html#Eat">Alt</a>', "bundle links to subpage")
+has(b.pages[1].body, '<a href="p001.html">fam</a>', "bundle redirect link points to its page")
+has(b.pages[1].body, 'href="https://en.wikivoyage.org/wiki/Hesse"', "bundle link outside bundle is absolute")
+has(b.pages[2].body, '<a href="p001.html">up</a>', "bundle subpage links back")
+b.images[1].data = "PNGDATA"
+local files = Epub.build(b, { saved = "2026-12-30", title = "Frankfurt (Wikivoyage EN)" })
+local by_path = {}
+for _, fl in ipairs(files) do by_path[fl.path] = fl.data end
+for _, name in ipairs({ "META-INF/container.xml", "OEBPS/content.opf", "OEBPS/toc.ncx", "OEBPS/index.html", "OEBPS/p001.html", "OEBPS/p002.html", "OEBPS/stylesheet.css", "OEBPS/images/img00001.jpg" }) do
+    eq(by_path[name] ~= nil, true, "epub has " .. name)
+end
+has(by_path["OEBPS/content.opf"], '<itemref idref="page002"/>', "opf spine")
+has(by_path["OEBPS/content.opf"], 'href="images/img00001.jpg" media-type="image/jpeg"', "opf image")
+has(by_path["OEBPS/toc.ncx"], '<content src="p001.html#Understand"/>', "ncx section anchor")
+lacks(by_path["OEBPS/toc.ncx"], "#Districts", "ncx skips subsections")
+lacks(by_path["OEBPS/toc.ncx"], "#Deep", "ncx skips deep sections")
+-- flat TOC: the index and every page are top-level entries, sections below the pages
+local depth, top = 0, 0
+for tag in by_path["OEBPS/toc.ncx"]:gmatch("</?navPoint") do
+    if tag == "<navPoint" then
+        depth = depth + 1
+        if depth == 1 then top = top + 1 end
+    else
+        depth = depth - 1
+    end
+end
+eq(top, 4, "ncx top level = index + 2 pages + credits")
+has(by_path["OEBPS/toc.ncx"], 'name="dtb:depth" content="2"', "ncx depth: pages and their main sections only")
+has(by_path["OEBPS/toc.ncx"], "<text>Pages in this book</text>", "ncx index entry")
+lacks(by_path["OEBPS/content.opf"], 'name="cover"', "no cover without cover bytes")
+local opens = select(2, by_path["OEBPS/toc.ncx"]:gsub("<navPoint ", ""))
+local closes = select(2, by_path["OEBPS/toc.ncx"]:gsub("</navPoint>", ""))
+eq(opens, closes, "ncx navPoints balanced")
+lacks(by_path["OEBPS/p001.html"], "wikivoyage.org/wiki/Frankfurt\"", "no source link above the page")
+has(by_path["OEBPS/stylesheet.css"], "div + p", "first paragraphs are not indented")
+has(by_path["OEBPS/index.html"], '<a href="p002.html">Frankfurt/Altstadt</a>', "index lists pages")
+
+-- grouped TOC: a group label is a top-level entry, its pages one level below
+b.pages[2].group = "Parts of Frankfurt"
+local grouped = {}
+for _, fl in ipairs(Epub.build(b, { saved = "2026-12-30" })) do grouped[fl.path] = fl.data end
+local gdepth, gtop, labels = 0, 0, {}
+for tag, label in grouped["OEBPS/toc.ncx"]:gmatch("(</?navPoint)[^>]*>?<?n?a?v?L?a?b?e?l?>?<?t?e?x?t?>?([^<]*)") do
+    if tag == "<navPoint" then
+        gdepth = gdepth + 1
+        if gdepth == 1 then gtop = gtop + 1; labels[#labels + 1] = label end
+    else
+        gdepth = gdepth - 1
+    end
+end
+eq(table.concat(labels, "|"), "Pages in this book|Frankfurt|Parts of Frankfurt|About this book", "grouped ncx top level")
+has(grouped["OEBPS/toc.ncx"], 'name="dtb:depth" content="2"', "grouped ncx depth")
+has(grouped["OEBPS/index.html"], '<p class="wvgroup"><b>Parts of Frankfurt</b></p>', "index shows the group")
+b.pages[2].group = nil
+
+-- hatnotes
+local hat = Html.clean('<div role="note" class="hatnote navigation-not-searchable">Polska redirects here. For other uses, see <a href="/wiki/X">X</a>.</div><div role="note" class="hatnote">See also: <a href="/wiki/Y">Y</a></div><div role="note" class="hatnote">This article is about the city.</div>', {})
+lacks(hat, "redirects here", "hatnote redirect removed")
+lacks(hat, "This article is about", "hatnote about removed")
+has(hat, "See also", "hatnote see also stays")
+
+-- cover
+local with_cover = {}
+for _, fl in ipairs(Epub.build(b, { saved = "2026-12-30", cover = "JPEGDATA" })) do with_cover[fl.path] = fl.data end
+eq(with_cover["OEBPS/images/cover.jpg"], "JPEGDATA", "cover file")
+has(with_cover["OEBPS/content.opf"], '<meta name="cover" content="cover-image"/>', "opf cover meta")
+has(with_cover["OEBPS/content.opf"], 'id="cover-image" href="images/cover.jpg" media-type="image/jpeg"', "opf cover item")
+has(with_cover["OEBPS/content.opf"], '<spine toc="ncx">\n    <itemref idref="cover"/>', "cover is the first spine item")
+has(with_cover["OEBPS/cover.html"], '<img src="images/cover.jpg"', "cover page")
+
+-- credits page (last page): page histories and photo file pages
+local credits = by_path["OEBPS/credits.html"]
+has(credits, "<h1 class=\"wvtitle\">About this book</h1>", "about title")
+has(credits, "<h2>Sources and licenses</h2>", "credits heading")
+local about_book = Epub.build(b, { saved = "2026-12-30", about = { title = "Über dieses Buch", text = "Erzeugt am 2026-12-30 mit dem Plugin v0.2.0." } })
+local about_text
+for _, fl in ipairs(about_book) do if fl.path == "OEBPS/credits.html" then about_text = fl.data end end
+has(about_text, "Erzeugt am 2026-12-30 mit dem Plugin v0.2.0.", "about text from the plugin")
+has(credits, "https://en.wikivoyage.org/w/index.php?title=Frankfurt/Altstadt&amp;action=history", "credits history link")
+has(credits, "https://creativecommons.org/licenses/by-sa/4.0/", "credits license link")
+has(by_path["OEBPS/content.opf"], '<itemref idref="credits"/>', "credits in the spine")
+b.images[1].file = "Datei:Alte Oper & UBS.jpg"
+local with_photo = {}
+for _, fl in ipairs(Epub.build(b, { saved = "2026-12-30" })) do with_photo[fl.path] = fl.data end
+has(with_photo["OEBPS/credits.html"], 'href="https://commons.wikimedia.org/wiki/File:Alte_Oper_%26_UBS.jpg"', "credits photo link uses File: on Commons")
+has(with_photo["OEBPS/credits.html"], ">Alte Oper &amp; UBS.jpg<", "credits photo name without namespace")
+
+-- failed image is removed again
+b:drop_images({ ["images/img00001.jpg"] = true })
+lacks(b.pages[1].body, "<img", "drop_images")
+
+print(string.format("%d checks, %d failures", count, failures))
+os.exit(failures == 0 and 0 or 1)

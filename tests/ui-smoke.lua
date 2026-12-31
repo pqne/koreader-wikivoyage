@@ -1,0 +1,71 @@
+-- Builds the plugin's real menus (no event loop), paints them offscreen and writes PNGs.
+-- Usage (from the KOReader directory, HOME pointing at a scratch dir):
+--   ./luajit ui-smoke.lua /path/to/wikivoyage.koplugin /scratch/out [Title]
+-- Needs network access to wikivoyage.org for the page views.
+local plugin, outdir = arg[1], arg[2]
+local title = arg[3] or "Frankfurt"
+package.path = plugin .. "/?.lua;" .. package.path
+require("setupkoenv")
+G_defaults = require("luadefaults"):open()
+G_reader_settings = require("luasettings"):open(outdir .. "/settings.reader.lua")
+require("document/canvascontext"):init(require("device"))
+
+local Blitbuffer = require("ffi/blitbuffer")
+local Screen = require("device").screen
+local UIManager = require("ui/uimanager")
+
+local shown = {}
+UIManager.show = function(_, widget) shown[#shown + 1] = widget end
+UIManager.close = function() end
+
+local Wikivoyage = dofile(plugin .. "/main.lua")
+local registered
+local ui = { menu = { registerToMainMenu = function(_, w) registered = w end } }
+local wv = Wikivoyage:new{ ui = ui, settings_file = outdir .. "/wikivoyage-test.lua" }
+local items = {}
+wv:addToMainMenu(items)
+assert(items.wikivoyage and items.wikivoyage.callback, "main menu entry")
+print("ok   main menu entry registered:", registered == wv)
+
+local function shot(name)
+    local bb = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Blitbuffer.TYPE_BBRGB32)
+    bb:fill(Blitbuffer.COLOR_WHITE)
+    wv.menu:paintTo(bb, 0, 0)
+    bb:writePNG(string.format("%s/ui-%s.png", outdir, name))
+    print("ok   painted", name, "items:", #wv.menu.item_table, "paths:", #wv.menu.paths)
+end
+
+wv:showHome()
+assert(wv.menu, "menu created")
+shot("1-home")
+
+local Download = require("wvdownload")
+local page = assert(Download.fetch_page("en", title, true))
+wv:showView(function() wv:viewPage(page) end)
+shot("2-page")
+
+local sub, go_next, region, other = Download.candidates(page, "en")
+local groups = {
+    { label = "Parts", titles = sub }, { label = "Around", titles = go_next },
+    { label = "Region", titles = region }, { label = "Other", titles = other },
+}
+local state = { selected = {} }
+for _, t in ipairs(sub) do state.selected[t] = true end
+wv:showView(function() wv:viewChoose(page, groups, state) end)
+shot("3-choose")
+-- toggle the first unselected entry (item index 2 + position)
+wv.menu.item_table[#sub + 3].callback()
+shot("4-choose-toggled")
+assert(wv.menu.item_table[#sub + 3].text:find("☑"), "toggle selects entry")
+
+-- return arrow goes back to the page view
+wv.menu:onReturn()
+assert(wv.current_view, "view restored")
+shot("5-back-on-page")
+wv.menu:onReturn()
+shot("6-back-on-home")
+assert(#wv.menu.paths == 0, "history empty at home")
+
+wv:viewResults("frankfurt", { { title = "Frankfurt", snippet = "A city." }, { title = "Frankfurt Airport", snippet = "An airport." } })
+shot("7-results")
+print("done")

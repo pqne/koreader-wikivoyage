@@ -1,0 +1,572 @@
+local ButtonDialog = require("ui/widget/buttondialog")
+local ConfirmBox = require("ui/widget/confirmbox")
+local DataStorage = require("datastorage")
+local Dispatcher = require("dispatcher")
+local Download = require("wvdownload")
+local Html = require("wvhtml")
+local InfoMessage = require("ui/widget/infomessage")
+local InputDialog = require("ui/widget/inputdialog")
+local LuaSettings = require("luasettings")
+local Menu = require("ui/widget/menu")
+local NetworkMgr = require("ui/network/manager")
+local Trapper = require("ui/trapper")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local filemanagerutil = require("apps/filemanager/filemanagerutil")
+local logger = require("logger")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local LANGUAGES = {
+    { "en", "English" }, { "de", "Deutsch" }, { "es", "Español" }, { "fr", "Français" },
+    { "it", "Italiano" }, { "pl", "Polski" }, { "pt", "Português" }, { "nl", "Nederlands" },
+}
+
+-- Top-level region pages, where the wiki's own hierarchy starts (Continent -> country -> region -> city).
+local REGIONS = {
+    en = { "Africa", "Antarctica", "Asia", "Europe", "North America", "Oceania", "South America" },
+    de = { "Afrika", "Antarktis", "Asien", "Europa", "Nordamerika", "Ozeanien", "Südamerika" },
+}
+
+local MAX_PAGES_CHOICES = { 20, 40, 60, 100 }
+
+local WVMenu = Menu:extend{
+    is_borderless = true,
+    is_popout = false,
+    covers_fullscreen = true,
+    title_bar_fm_style = true,
+}
+
+function WVMenu:onMenuSelect(item)
+    if item.callback then item.callback() end
+    return true
+end
+
+function WVMenu:onMenuHold(item)
+    if item.hold_callback then item.hold_callback() end
+    return true
+end
+
+function WVMenu:onReturn()
+    local view = table.remove(self.paths)
+    if view and self.wv_show_view then self.wv_show_view(view, true) end
+    return true
+end
+
+local Wikivoyage = WidgetContainer:extend{
+    name = "wikivoyage",
+    settings_file = DataStorage:getSettingsDir() .. "/wikivoyage.lua",
+}
+
+function Wikivoyage:init()
+    self.settings = LuaSettings:open(self.settings_file)
+    self.lang = self.settings:readSetting("lang", "en")
+    self.current_view = nil
+    self.ui.menu:registerToMainMenu(self)
+    Dispatcher:registerAction("wikivoyage_open",
+        { category = "none", event = "ShowWikivoyage", title = _("Wikivoyage"), general = true })
+
+    if self.ui.link and self.ui.link.addToExternalLinkDialog then
+        self.ui.link:addToExternalLinkDialog("46_wikivoyage", function(this, link_url)
+            return {
+                text = _("Open in Wikivoyage"),
+                callback = function()
+                    UIManager:close(this.external_link_dialog)
+                    local lang, title = Html.parse_wiki_url(link_url)
+                    if lang then
+                        self.lang = lang
+                        UIManager:nextTick(function() self:openPage(title) end)
+                    end
+                end,
+                show_in_dialog_func = function()
+                    local lang, title = Html.parse_wiki_url(link_url)
+                    if lang then
+                        return true, T(_("Wikivoyage %1 page:\n%2"), lang:upper(), title)
+                    end
+                end,
+            }
+        end)
+    end
+end
+
+function Wikivoyage:addToMainMenu(menu_items)
+    menu_items.wikivoyage = {
+        text = _("Wikivoyage"),
+        sorting_hint = "search",
+        callback = function() self:showHome() end,
+    }
+end
+
+function Wikivoyage:onShowWikivoyage()
+    self:showHome()
+    return true
+end
+
+-- Settings --------------------------------------------------------------------------------------
+
+function Wikivoyage:saveDir()
+    return self.settings:readSetting("dir") or (filemanagerutil.getHomeFolder() .. "/Wikivoyage")
+end
+
+function Wikivoyage:maxPages()
+    return self.settings:readSetting("max_pages", 60)
+end
+
+function Wikivoyage:withImages()
+    return self.settings:isTrue("images")
+end
+
+function Wikivoyage:setLang(lang)
+    lang = lang:lower():gsub("%s", "")
+    if not lang:match("^[%a%-]+$") then return end
+    self.lang = lang
+    self.settings:saveSetting("lang", lang)
+    self.settings:flush()
+end
+
+-- Menu plumbing ---------------------------------------------------------------------------------
+
+function Wikivoyage:closeMenu()
+    if self.menu then
+        UIManager:close(self.menu)
+        self.menu = nil
+    end
+    self.current_view = nil
+end
+
+-- view = function(menu_api) that calls self:setItems(title, items, subtitle, select_number).
+-- push = true remembers the current view for the return arrow.
+function Wikivoyage:showView(view, is_return)
+    if not self.menu then
+        self.menu = WVMenu:new{
+            title = _("Wikivoyage"),
+            item_table = {},
+            close_callback = function()
+                self.menu = nil
+                self.current_view = nil
+            end,
+        }
+        self.menu.wv_show_view = function(v, ret) self:showView(v, ret) end
+        UIManager:show(self.menu)
+    elseif not is_return and self.current_view and self.current_view ~= view then
+        table.insert(self.menu.paths, self.current_view)
+    end
+    self.current_view = view
+    view()
+end
+
+function Wikivoyage:setItems(title, items, subtitle, select_number)
+    if not self.menu then return end
+    self.menu:switchItemTable(title, items, select_number, nil, subtitle or "")
+end
+
+function Wikivoyage:showError(text)
+    UIManager:show(InfoMessage:new{ text = text })
+end
+
+-- Runs func inside Trapper:wrap once the network is up.
+function Wikivoyage:withNetwork(func)
+    NetworkMgr:runWhenOnline(function()
+        Trapper:wrap(func)
+    end)
+end
+
+-- Views -----------------------------------------------------------------------------------------
+
+function Wikivoyage:showHome()
+    self:showView(function() self:viewHome() end)
+end
+
+function Wikivoyage:viewHome()
+    local items = {
+        {
+            text = _("Search Wikivoyage…"),
+            callback = function() self:promptSearch() end,
+        },
+    }
+    local regions = REGIONS[self.lang]
+    if regions then
+        table.insert(items, {
+            text = _("Browse by continent"),
+            mandatory = "›",
+            callback = function()
+                self:showView(function() self:viewRegions(regions) end)
+            end,
+        })
+    end
+    table.insert(items, {
+        text = T(_("Language: %1"), self.lang),
+        callback = function() self:languageDialog() end,
+    })
+    table.insert(items, {
+        text = T(_("Include photos: %1"), self:withImages() and _("yes") or _("no")),
+        callback = function()
+            self.settings:saveSetting("images", not self:withImages())
+            self.settings:flush()
+            self:viewHome()
+        end,
+    })
+    table.insert(items, {
+        text = T(_("Most pages per download: %1"), self:maxPages()),
+        callback = function()
+            local current = self:maxPages()
+            local nextv = MAX_PAGES_CHOICES[1]
+            for i, v in ipairs(MAX_PAGES_CHOICES) do
+                if v == current then nextv = MAX_PAGES_CHOICES[i % #MAX_PAGES_CHOICES + 1] end
+            end
+            self.settings:saveSetting("max_pages", nextv)
+            self.settings:flush()
+            self:viewHome()
+        end,
+    })
+    table.insert(items, {
+        text = T(_("Save folder: %1"), filemanagerutil.abbreviate(self:saveDir())),
+        callback = function() self:chooseSaveDir() end,
+    })
+    if self.ui.file_chooser then
+        table.insert(items, {
+            text = _("Show saved guides"),
+            callback = function()
+                self:closeMenu()
+                self.ui.file_chooser:changeToPath(self:saveDir())
+            end,
+        })
+    end
+    self:setItems(_("Wikivoyage"), items, T(_("Guides are saved as EPUB in %1"), filemanagerutil.abbreviate(self:saveDir())))
+end
+
+function Wikivoyage:viewRegions(regions)
+    local items = {}
+    for _, title in ipairs(regions) do
+        table.insert(items, { text = title, mandatory = "›", callback = function() self:openPage(title) end })
+    end
+    self:setItems(_("Browse by continent"), items)
+end
+
+function Wikivoyage:languageDialog()
+    local dialog
+    local buttons = {}
+    for _, l in ipairs(LANGUAGES) do
+        table.insert(buttons, {
+            {
+                text = string.format("%s%s (%s)", self.lang == l[1] and "✓ " or "", l[2], l[1]),
+                callback = function()
+                    UIManager:close(dialog)
+                    self:setLang(l[1])
+                    if self.current_view then self.current_view() end
+                end,
+            },
+        })
+    end
+    table.insert(buttons, {
+        {
+            text = _("Other language code…"),
+            callback = function()
+                UIManager:close(dialog)
+                local input
+                input = InputDialog:new{
+                    title = _("Wikivoyage language code (e.g. sv, ru, zh)"),
+                    input = self.lang,
+                    buttons = {{
+                        { text = _("Cancel"), id = "close", callback = function() UIManager:close(input) end },
+                        {
+                            text = _("OK"),
+                            is_enter_default = true,
+                            callback = function()
+                                local code = input:getInputText()
+                                UIManager:close(input)
+                                self:setLang(code)
+                                if self.current_view then self.current_view() end
+                            end,
+                        },
+                    }},
+                }
+                UIManager:show(input)
+                input:onShowKeyboard()
+            end,
+        },
+    })
+    dialog = ButtonDialog:new{ title = _("Wikivoyage language"), buttons = buttons }
+    UIManager:show(dialog)
+end
+
+function Wikivoyage:chooseSaveDir()
+    local PathChooser = require("ui/widget/pathchooser")
+    UIManager:show(PathChooser:new{
+        select_directory = true,
+        select_file = false,
+        show_files = false,
+        path = filemanagerutil.getHomeFolder(),
+        onConfirm = function(path)
+            self.settings:saveSetting("dir", path)
+            self.settings:flush()
+            if self.current_view then self.current_view() end
+        end,
+    })
+end
+
+function Wikivoyage:promptSearch()
+    local input
+    input = InputDialog:new{
+        title = T(_("Search Wikivoyage (%1)"), self.lang),
+        input = "",
+        buttons = {{
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(input) end },
+            {
+                text = _("Search"),
+                is_enter_default = true,
+                callback = function()
+                    local text = input:getInputText()
+                    UIManager:close(input)
+                    if text and text:match("%S") then self:search(text) end
+                end,
+            },
+        }},
+    }
+    UIManager:show(input)
+    input:onShowKeyboard()
+end
+
+function Wikivoyage:search(text)
+    self:withNetwork(function()
+        Trapper:info(T(_("Searching for “%1”…"), text))
+        local list, err = Download.search(self.lang, text)
+        Trapper:reset()
+        if not list then
+            if err then self:showError(T(_("Search failed:\n%1"), err)) end
+            return
+        end
+        if #list == 0 then
+            self:showError(T(_("No results for “%1”."), text))
+            return
+        end
+        self:showView(function() self:viewResults(text, list) end)
+    end)
+end
+
+function Wikivoyage:viewResults(text, list)
+    local items = {}
+    for _, r in ipairs(list) do
+        table.insert(items, {
+            text = r.title,
+            mandatory = "›",
+            callback = function() self:openPage(r.title) end,
+            hold_callback = function()
+                UIManager:show(InfoMessage:new{ text = r.title .. "\n\n" .. r.snippet })
+            end,
+        })
+    end
+    self:setItems(T(_("Results: %1"), text), items, T(_("Hold an entry for a preview")))
+end
+
+function Wikivoyage:openPage(title)
+    self:withNetwork(function()
+        Trapper:info(T(_("Loading %1…"), title))
+        local page, err = Download.fetch_page(self.lang, title, true)
+        Trapper:reset()
+        if not page then
+            if err then self:showError(T(_("Could not load “%1”:\n%2"), title, err)) end
+            return
+        end
+        self:showView(function() self:viewPage(page) end)
+    end)
+end
+
+local function flatten(groups)
+    local titles = {}
+    for _, g in ipairs(groups) do
+        for _, t in ipairs(g.titles) do titles[#titles + 1] = t end
+    end
+    return titles
+end
+
+-- The groups (in order) restricted to the titles of the set `keep`.
+local function restrict(groups, keep)
+    local out = {}
+    for _, g in ipairs(groups) do
+        local titles = {}
+        for _, t in ipairs(g.titles) do
+            if keep[t] then titles[#titles + 1] = t end
+        end
+        if #titles > 0 then out[#out + 1] = { label = g.label, titles = titles } end
+    end
+    return out
+end
+
+local function first_groups(groups, n)
+    local out = {}
+    for i = 1, n do out[i] = groups[i] end
+    return out
+end
+
+function Wikivoyage:viewPage(page)
+    local sub, go_next, region, other, region_title = Download.candidates(page, self.lang)
+    local groups = {}
+    local function add_group(label, titles)
+        if #titles > 0 then groups[#groups + 1] = { label = label, titles = titles } end
+    end
+    add_group(T(_("Parts of %1"), page.title), sub)
+    add_group(T(_("Around %1"), page.title), go_next)
+    add_group(T(_("More from %1"), region_title or ""), region)
+    add_group(_("Other linked pages"), other)
+    local all = flatten(groups)
+
+    local items = {
+        {
+            text = _("Save this page as EPUB"),
+            callback = function() self:download(page, {}) end,
+        },
+    }
+    if #sub > 0 then
+        table.insert(items, {
+            text = T(_("Save page + its %1 subpages"), #sub),
+            callback = function() self:download(page, first_groups(groups, 1)) end,
+        })
+    end
+    local n_groups = #sub > 0 and 1 or 0
+    if #go_next > 0 then
+        n_groups = n_groups + 1
+        local upto = n_groups
+        local count = #sub + #go_next
+        table.insert(items, {
+            text = T(_("… + %1 “Go next” destinations (%2 pages)"), #go_next, count + 1),
+            callback = function() self:download(page, first_groups(groups, upto)) end,
+        })
+    end
+    if #region > 0 then
+        n_groups = n_groups + 1
+        local upto = n_groups
+        local count = #sub + #go_next + #region
+        table.insert(items, {
+            text = T(_("… + %1 more from the region “%2” (%3 pages)"), #region, region_title, count + 1),
+            callback = function() self:download(page, first_groups(groups, upto)) end,
+        })
+    end
+    if #all > 0 then
+        table.insert(items, {
+            text = _("Choose which linked pages to save…"),
+            mandatory = "›",
+            callback = function()
+                local state = { selected = {} }
+                for _, t in ipairs(sub) do state.selected[t] = true end
+                self:showView(function() self:viewChoose(page, groups, state) end)
+            end,
+        })
+    end
+    for _, t in ipairs(all) do
+        table.insert(items, { text = t, mandatory = "›", callback = function() self:openPage(t) end })
+    end
+    local subtitle = #all > 0 and T(_("%1 related pages below. Tap one to open it."), #all) or _("No linked pages")
+    self:setItems(page.title, items, subtitle)
+end
+
+function Wikivoyage:viewChoose(page, groups, state, select_number)
+    local all = flatten(groups)
+    local count = 0
+    for _, t in ipairs(all) do
+        if state.selected[t] then count = count + 1 end
+    end
+    local items = {
+        {
+            text = T(_("Save page + %1 selected pages"), count),
+            callback = function() self:download(page, restrict(groups, state.selected)) end,
+        },
+        {
+            text = count == #all and _("Select none") or _("Select all"),
+            callback = function()
+                local value = count ~= #all
+                for _, t in ipairs(all) do state.selected[t] = value or nil end
+                self:viewChoose(page, groups, state)
+            end,
+        },
+    }
+    for i, t in ipairs(all) do
+        table.insert(items, {
+            text = (state.selected[t] and "☑ " or "☐ ") .. t,
+            callback = function()
+                state.selected[t] = not state.selected[t] or nil
+                self:viewChoose(page, groups, state, i + 2)
+            end,
+        })
+    end
+    self:setItems(T(_("Linked pages of %1"), page.title), items, _("Tap a page to select or deselect it"), select_number)
+end
+
+-- Download ----------------------------------------------------------------------------------------
+
+function Wikivoyage:download(page, groups)
+    local limit = self:maxPages() - 1
+    local note = ""
+    if #flatten(groups) > limit then
+        local cut, left = {}, limit
+        for _, g in ipairs(groups) do
+            if left <= 0 then break end
+            local titles = {}
+            for i = 1, math.min(left, #g.titles) do titles[i] = g.titles[i] end
+            left = left - #titles
+            cut[#cut + 1] = { label = g.label, titles = titles }
+        end
+        groups = cut
+        note = T(_("\n(Limited to %1 pages, see the setting “Most pages per download”.)"), self:maxPages())
+    end
+    local count = #flatten(groups)
+    local start = function()
+        self:withNetwork(function() self:runDownload(page, groups) end)
+    end
+    if count >= 5 then
+        UIManager:show(ConfirmBox:new{
+            text = T(_("Download “%1” and %2 more pages into one EPUB?%3\n\nThis takes about a second per page."), page.title, count, note),
+            ok_text = _("Download"),
+            ok_callback = start,
+        })
+    else
+        start()
+    end
+end
+
+function Wikivoyage:runDownload(page, groups)
+    local path, stats = Download.run(page, groups, {
+        lang = self.lang,
+        dir = self:saveDir(),
+        images = self:withImages(),
+    })
+    Trapper:reset()
+    if not path then
+        if stats then
+            self:showError(T(_("Could not create the EPUB:\n%1"), tostring(stats)))
+        else
+            UIManager:show(InfoMessage:new{ text = _("Download canceled."), timeout = 2 })
+        end
+        return
+    end
+    if self.ui.file_chooser then pcall(function() self.ui.file_chooser:refreshPath() end) end
+
+    local text = T(_("Saved “%1” with %2 page(s)."), page.title, stats.pages)
+    if #stats.failed_pages > 0 then
+        text = text .. "\n" .. T(_("Not downloaded (%1): %2"), #stats.failed_pages, table.concat(stats.failed_pages, ", "))
+    end
+    if stats.failed_images > 0 then
+        text = text .. "\n" .. T(_("%1 images could not be downloaded."), stats.failed_images)
+    end
+    UIManager:show(ConfirmBox:new{
+        text = text .. "\n\n" .. _("Open it now?"),
+        ok_text = _("Open"),
+        cancel_text = _("Later"),
+        ok_callback = function() self:openBook(path) end,
+    })
+end
+
+function Wikivoyage:openBook(path)
+    self:closeMenu()
+    UIManager:scheduleIn(0.1, function()
+        if self.ui.document then
+            self.ui:switchDocument(path)
+        else
+            require("apps/reader/readerui"):showReader(path)
+        end
+    end)
+end
+
+logger.dbg("wikivoyage plugin loaded")
+
+return Wikivoyage

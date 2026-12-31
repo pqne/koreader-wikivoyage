@@ -1,0 +1,29 @@
+# Tag vX.Y.Z -> build the zip and attach it to a GitHub release (notes from CHANGELOG.md).
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq luajit zip
+      - run: luajit tests/unit.lua
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=${GITHUB_REF_NAME}
+          version=${tag#v}
+          meta=$(sed -n 's/^ *version = "\([^"]*\)".*/\1/p' wikivoyage.koplugin/_meta.lua)
+          [ "$version" = "$meta" ] || { echo "tag $tag does not match _meta.lua version $meta" >&2; exit 1; }
+          awk -v v="$version" '$0 ~ "^## " v "( |$)" {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          built=$(scripts/build-zip.sh)
+          zip_path=$(printf '%s\n' "$built" | sed -n 1p)
+          prerelease=""
+          case "$version" in *-*) prerelease="--prerelease";; esac
+          gh release create "$tag" "$zip_path" --title "$tag" --notes-file notes.md $prerelease

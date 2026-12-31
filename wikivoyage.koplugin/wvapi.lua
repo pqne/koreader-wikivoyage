@@ -1,0 +1,189 @@
+-- MediaWiki API URLs and response parsing for Wikivoyage. Pure, no KOReader dependencies.
+-- Parsed results contain only plain strings/numbers/booleans/tables, so they survive
+-- Trapper's subprocess serialization (decoded JSON "null" values may be functions).
+
+local Html = require("wvhtml")
+
+local Api = {}
+
+local function urlencode(s)
+    return (tostring(s):gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end))
+end
+
+function Api.build_url(lang, params)
+    local parts = {}
+    for _, kv in ipairs(params) do
+        parts[#parts + 1] = urlencode(kv[1]) .. "=" .. urlencode(kv[2])
+    end
+    return string.format("https://%s.wikivoyage.org/w/api.php?%s", lang, table.concat(parts, "&"))
+end
+
+function Api.page_url(lang, title)
+    return Api.build_url(lang, {
+        { "action", "parse" },
+        { "format", "json" },
+        { "redirects", "1" },
+        { "prop", "text|tocdata|displaytitle|revid|links|properties" },
+        { "disablelimitreport", "1" },
+        { "disableeditsection", "1" },
+        { "page", title },
+    })
+end
+
+-- Title of a page id (the "geocrumb-is-in" property points at the parent region).
+function Api.parent_url(lang, pageid)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "pageids", tostring(pageid) },
+    })
+end
+
+-- Articles filed directly under the category named like the parent region.
+function Api.members_url(lang, category_title)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "list", "categorymembers" },
+        { "cmtitle", "Category:" .. category_title },
+        { "cmnamespace", "0" },
+        { "cmtype", "page" },
+        { "cmlimit", "200" },
+    })
+end
+
+function Api.parse_parent_title(t)
+    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
+    if type(pages) ~= "table" then return nil end
+    for _, p in pairs(pages) do
+        if type(p) == "table" and type(p.title) == "string" then return Html.normalize_title(p.title) end
+    end
+end
+
+function Api.parse_members(t)
+    local list = {}
+    local members = type(t) == "table" and type(t.query) == "table" and t.query.categorymembers
+    if type(members) == "table" then
+        for _, m in ipairs(members) do
+            if type(m) == "table" and type(m.title) == "string" then list[#list + 1] = Html.normalize_title(m.title) end
+        end
+    end
+    return list
+end
+
+-- Thumbnail of the page's lead image (the "page image"), as used for the cover.
+function Api.lead_url(lang, title, width)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "redirects", "1" },
+        { "prop", "pageimages" },
+        { "piprop", "thumbnail" },
+        { "pithumbsize", tostring(width or 800) },
+        { "titles", title },
+    })
+end
+
+function Api.parse_lead(t)
+    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
+    if type(pages) ~= "table" then return nil end
+    for _, p in pairs(pages) do
+        if type(p) == "table" and type(p.thumbnail) == "table" and type(p.thumbnail.source) == "string" then
+            return p.thumbnail.source
+        end
+    end
+end
+
+function Api.search_url(lang, text)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "list", "search" },
+        { "srnamespace", "0" },
+        { "srlimit", "30" },
+        { "srprop", "snippet" },
+        { "srsearch", text },
+    })
+end
+
+local function plain(s)
+    return Html.decode_entities(Html.strip_tags(tostring(s or "")))
+end
+
+function Api.parse_page(t)
+    if type(t) ~= "table" then return nil, "Unexpected response" end
+    if type(t.error) == "table" then
+        return nil, tostring(t.error.info or t.error.code or "API error")
+    end
+    local p = t.parse
+    if type(p) ~= "table" then return nil, "Unexpected response" end
+    local text = p.text
+    if type(text) == "table" then text = text["*"] end
+    if type(text) ~= "string" or type(p.title) ~= "string" then return nil, "Page has no content" end
+
+    local page = {
+        title = Html.normalize_title(p.title),
+        pageid = tonumber(p.pageid),
+        revid = tonumber(p.revid),
+        html = text,
+        sections = {},
+        articles = {},
+        redirects = {},
+    }
+    page.displaytitle = type(p.displaytitle) == "string" and plain(p.displaytitle) or page.title
+    if page.displaytitle == "" then page.displaytitle = page.title end
+
+    if type(p.tocdata) == "table" and type(p.tocdata.sections) == "table" then
+        for _, s in ipairs(p.tocdata.sections) do
+            if type(s) == "table" and type(s.anchor) == "string" and tonumber(s.tocLevel) then
+                page.sections[#page.sections + 1] = {
+                    level = tonumber(s.tocLevel),
+                    number = tostring(s.number or ""),
+                    line = plain(s.line),
+                    anchor = s.anchor,
+                }
+            end
+        end
+    end
+    if type(p.properties) == "table" then
+        for _, prop in ipairs(p.properties) do
+            if type(prop) == "table" and prop.name == "geocrumb-is-in" then
+                page.parent_id = tonumber(prop["*"])
+            end
+        end
+    end
+    if type(p.links) == "table" then
+        for _, l in ipairs(p.links) do
+            if type(l) == "table" and l.ns == 0 and l.exists ~= nil and type(l["*"]) == "string" then
+                page.articles[Html.normalize_title(l["*"])] = true
+            end
+        end
+    end
+    if type(p.redirects) == "table" then
+        for _, r in ipairs(p.redirects) do
+            if type(r) == "table" and type(r.from) == "string" and type(r.to) == "string" then
+                page.redirects[#page.redirects + 1] = { from = Html.normalize_title(r.from), to = Html.normalize_title(r.to) }
+            end
+        end
+    end
+    return page
+end
+
+function Api.parse_search(t)
+    if type(t) ~= "table" then return nil, "Unexpected response" end
+    if type(t.error) == "table" then
+        return nil, tostring(t.error.info or t.error.code or "API error")
+    end
+    local list = {}
+    local q = type(t.query) == "table" and t.query.search
+    if type(q) == "table" then
+        for _, r in ipairs(q) do
+            if type(r) == "table" and type(r.title) == "string" then
+                list[#list + 1] = { title = r.title, snippet = plain(r.snippet) }
+            end
+        end
+    end
+    return list
+end
+
+return Api

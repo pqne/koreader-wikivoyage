@@ -1,0 +1,318 @@
+-- Pure string handling for Wikivoyage article HTML (MediaWiki action=parse output).
+-- No KOReader dependencies, so it can be tested with a plain LuaJIT.
+
+local Html = {}
+
+local ENTITIES = { amp = "&", lt = "<", gt = ">", quot = '"', apos = "'", nbsp = "\194\160" }
+
+local function utf8char(cp)
+    if cp < 0x80 then
+        return string.char(cp)
+    elseif cp < 0x800 then
+        return string.char(0xC0 + math.floor(cp / 0x40), 0x80 + cp % 0x40)
+    elseif cp < 0x10000 then
+        return string.char(0xE0 + math.floor(cp / 0x1000), 0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
+    end
+    return string.char(0xF0 + math.floor(cp / 0x40000), 0x80 + math.floor(cp / 0x1000) % 0x40,
+        0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
+end
+
+function Html.decode_entities(s)
+    return (s:gsub("&(#?%w+);", function(e)
+        if e:sub(1, 1) == "#" then
+            local n
+            if e:sub(2, 2) == "x" or e:sub(2, 2) == "X" then
+                n = tonumber(e:sub(3), 16)
+            else
+                n = tonumber(e:sub(2))
+            end
+            if n and n > 0 and n < 0x110000 then return utf8char(n) end
+            return nil
+        end
+        return ENTITIES[e]
+    end))
+end
+
+function Html.escape(s)
+    s = s:gsub("&", "&amp;")
+    s = s:gsub("<", "&lt;")
+    s = s:gsub(">", "&gt;")
+    return s
+end
+
+function Html.escape_attr(s)
+    return (Html.escape(s):gsub('"', "&quot;"))
+end
+
+function Html.strip_tags(s)
+    return (s:gsub("<[^>]*>", ""))
+end
+
+local function unescape_percent(s)
+    return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+function Html.normalize_title(t)
+    t = t:gsub("_", " ")
+    t = t:gsub("^%s+", "")
+    t = t:gsub("%s+$", "")
+    return t
+end
+
+local function url_path_escape(s)
+    return (s:gsub("[^%w%-_%.~/:%(%),!*;@=+$']", function(c)
+        return string.format("%%%02X", c:byte())
+    end))
+end
+
+-- "/wiki/Frankfurt/Altstadt#Eat" -> "Frankfurt/Altstadt", "Eat". Returns nil for any other kind of href.
+function Html.title_from_href(href)
+    local path, frag = href:match("^/wiki/([^#]*)#?(.*)$")
+    if not path or path == "" then return nil end
+    path = path:gsub("%?.*$", "")
+    local title = Html.normalize_title(unescape_percent(Html.decode_entities(path)))
+    local fragment = unescape_percent(Html.decode_entities(frag))
+    return title, fragment
+end
+
+function Html.wiki_url(lang, title)
+    return string.format("https://%s.wikivoyage.org/wiki/%s", lang, url_path_escape((title:gsub(" ", "_"))))
+end
+
+-- "https://en.wikivoyage.org/wiki/Frankfurt/Altstadt#Eat" -> "en", "Frankfurt/Altstadt"
+function Html.parse_wiki_url(url)
+    local lang, rest = url:match("^https?://([%w%-]+)%.wikivoyage%.org/wiki/([^#?]+)")
+    if not lang then return nil end
+    local title = Html.normalize_title(unescape_percent(rest))
+    if title == "" then return nil end
+    return lang, title
+end
+
+-- Ordered, de-duplicated titles of the existing articles linked from html.
+-- articles = set of titles of existing main-namespace pages (from the API "links" list), or nil if unknown.
+function Html.linked_titles(html, articles, self_title)
+    local seen, list = {}, {}
+    if self_title then seen[self_title] = true end
+    for attrs in html:gmatch("<a(%s[^>]*)>") do
+        local href = attrs:match('%shref="([^"]*)"')
+        if href then
+            local title = Html.title_from_href(href)
+            if title and not seen[title] then
+                local ok
+                if articles then ok = articles[title] else ok = not title:find(":", 1, true) end
+                if ok then
+                    seen[title] = true
+                    list[#list + 1] = title
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- Linked titles inside the level-2 section whose heading id is in anchors (set), e.g. "Go_next".
+function Html.section_links(html, anchors, articles, self_title)
+    local best
+    for anchor in pairs(anchors) do
+        local s = html:find('<h2 id="' .. anchor .. '"', 1, true)
+        if s and (not best or s < best) then best = s end
+    end
+    if not best then return {} end
+    local stop = html:find('<h2[%s>]', best + 1)
+    return Html.linked_titles(html:sub(best, stop and stop - 1 or #html), articles, self_title)
+end
+
+-- Removes every <tag ...>...</tag> element whose attribute string satisfies pred(attrs); handles nesting of the same tag.
+local function remove_elements(html, tag, pred)
+    local open_pat = "<" .. tag .. "(%s[^>]*)>"
+    local tag_pat = "<(/?)" .. tag .. "([%s>/])"
+    local out, pos = {}, 1
+    while true do
+        local s, e, attrs = html:find(open_pat, pos)
+        if not s then break end
+        if not pred(attrs) then
+            out[#out + 1] = html:sub(pos, e)
+            pos = e + 1
+        else
+            out[#out + 1] = html:sub(pos, s - 1)
+            local depth, p = 1, e + 1
+            if attrs:sub(-1) == "/" then depth = 0 end
+            while depth > 0 do
+                local ts, te, closing = html:find(tag_pat, p)
+                if not ts then
+                    p = #html + 1
+                    break
+                end
+                if closing == "/" then depth = depth - 1 else depth = depth + 1 end
+                local gt = html:find(">", te, true)
+                if not gt then
+                    p = #html + 1
+                    break
+                end
+                if html:sub(gt - 1, gt - 1) == "/" and closing ~= "/" then depth = depth - 1 end
+                p = gt + 1
+            end
+            pos = p
+        end
+    end
+    out[#out + 1] = html:sub(pos)
+    return table.concat(out)
+end
+Html._remove_elements = remove_elements
+
+local function has_class(attrs, set)
+    local cls = attrs:match('%sclass="([^"]*)"')
+    if not cls then return false end
+    for tok in cls:gmatch("%S+") do
+        if set[tok] then return true end
+    end
+    return false
+end
+
+Html.DISAMBIGUATION = {
+    "redirects here", "redirect here", "this article is about", "for other places", "same name", "disambiguation",
+    "weitergeleitet", "dieser artikel", "für andere", "begriffsklärung",
+    "redirige aquí", "este artículo", "para otros", "desambiguación",
+    "redirige ici", "cet article", "pour les autres", "homonymie",
+    "przekierowuje", "ten artykuł", "inne znaczenia",
+    "rinvia qui", "questo articolo", "per altri", "disambigua",
+}
+
+local DROP_CLASSES = {
+    ["listing-coordinates"] = true,
+    ["listing-sister-icons"] = true,
+    ["listing-metadata"] = true,
+    ["countryData"] = true,
+    ["mw-editsection"] = true,
+}
+
+local MAP_CLASSES = { ["mw-kartographer-container"] = true }
+
+local DROP_ATTRS = { "style", "srcset", "loading", "decoding", "role", "itemprop", "itemscope", "itemtype" }
+
+-- Strip what a travel guide on e-ink does not need. opts.images: keep figures and <img> (handled later).
+function Html.clean(html, opts)
+    opts = opts or {}
+    html = html:gsub("<style.-</style>", "")
+    html = html:gsub("<meta [^>]*>", "")
+    html = html:gsub("<link [^>]*>", "")
+    html = html:gsub("<script.-</script>", "")
+    -- "X redirects here. For ... see ..." and similar disambiguation hints are web-wiki navigation, not guide content
+    -- (other hatnotes such as "See also" / "Main article" stay).
+    html = html:gsub('<div[^>]*class="hatnote[^"]*"[^>]*>(.-)</div>', function(inner)
+        local text = Html.strip_tags(inner):lower()
+        for _, phrase in ipairs(Html.DISAMBIGUATION) do
+            if text:find(phrase, 1, true) then return "" end
+        end
+        return nil
+    end)
+    for _, tag in ipairs({ "span", "div", "bdi" }) do
+        html = remove_elements(html, tag, function(attrs) return has_class(attrs, DROP_CLASSES) end)
+    end
+    -- Interactive maps only exist as snapshots without their markers, and the numbered listing
+    -- markers refer to them: drop both.
+    html = remove_elements(html, "figure", function(attrs) return has_class(attrs, MAP_CLASSES) end)
+    html = remove_elements(html, "span", function(attrs)
+        return attrs:find('title="See this element on the map"', 1, true) ~= nil
+    end)
+    if not opts.images then
+        html = remove_elements(html, "figure", function() return true end)
+        html = html:gsub("<img [^>]*>", "")
+    end
+    html = html:gsub("<([%a][%w]*)(%s[^>]*)>", function(tag, attrs)
+        if tag == "img" then return nil end
+        local n = 0
+        for _, a in ipairs(DROP_ATTRS) do
+            local c
+            attrs, c = attrs:gsub('%s' .. a .. '="[^"]*"', "")
+            n = n + c
+        end
+        local c
+        attrs, c = attrs:gsub('%sdata%-[%w%-]+="[^"]*"', "")
+        n = n + c
+        if n == 0 then return nil end
+        return "<" .. tag .. attrs .. ">"
+    end)
+    -- Images are wrapped in a link to the file page, which is of no use here.
+    -- (the file name is kept on the image, for the credits page)
+    html = html:gsub("<a(%s[^>]*)>%s*(<img [^>]*>)%s*</a>", function(attrs, img)
+        local href = attrs:match('%shref="([^"]*)"')
+        local file = href and Html.title_from_href(href)
+        if file then return (img:gsub("^<img", '<img data-file="' .. Html.escape_attr(file) .. '"', 1)) end
+        return img
+    end)
+    -- Empty anchors left over by interactive maps.
+    html = html:gsub("<a%s[^>]*>%s*</a>", "")
+    html = html:gsub("<pre>%s*</pre>", "")
+    -- Empty paragraphs (left behind by hidden helper elements) would make the real first paragraph look like a second one.
+    html = html:gsub("<p>%s*</p>", "")
+    -- The telephone sign is missing from most e-reader fonts.
+    html = html:gsub('<abbr[^>]*listing%-phone%-symbol[^>]*>.-</abbr>', "Tel.")
+    return html
+end
+
+-- ctx.lang, ctx.resolve(title) -> file name inside the book or nil, ctx.articles (set or nil)
+function Html.rewrite_links(html, ctx)
+    local base = string.format("https://%s.wikivoyage.org", ctx.lang)
+    local function href_attr(h) return '<a href="' .. Html.escape_attr(h) .. '">' end
+    return (html:gsub("<a(%s[^>]*)>", function(attrs)
+        local href = attrs:match('%shref="([^"]*)"')
+        if not href or href:sub(1, 1) == "#" then return nil end
+        if href:find("redlink=1", 1, true) then return '<a class="nolink">' end
+        local title, frag = Html.title_from_href(href)
+        if title then
+            local file = ctx.resolve(title)
+            if file then
+                return href_attr(file .. (frag ~= "" and ("#" .. frag) or ""))
+            end
+            local is_article
+            if ctx.articles then is_article = ctx.articles[title] else is_article = not title:find(":", 1, true) end
+            if is_article then
+                return href_attr(Html.wiki_url(ctx.lang, title) .. (frag ~= "" and ("#" .. url_path_escape(frag)) or ""))
+            end
+            return '<a class="nolink">'
+        end
+        if href:sub(1, 2) == "//" then return href_attr("https:" .. Html.decode_entities(href)) end
+        if href:sub(1, 1) == "/" then return href_attr(base .. Html.decode_entities(href)) end
+        return nil
+    end))
+end
+
+Html.PHOTO_WIDTH = 500
+
+local IMAGE_EXT = { png = "image/png", jpg = "image/jpeg", jpeg = "image/jpeg", gif = "image/gif", svg = "image/svg+xml" }
+Html.IMAGE_EXT = IMAGE_EXT
+
+-- Replaces <img> tags: registry.add(src, ext, width, height) returns the in-book path or nil to drop the image.
+function Html.collect_images(html, lang, registry)
+    local base = string.format("https://%s.wikivoyage.org", lang)
+    return (html:gsub("<img%s[^>]*>", function(tag)
+        local src = tag:match('%ssrc="([^"]*)"')
+        if not src or src == "" or src:sub(1, 5) == "data:" then return "" end
+        src = Html.decode_entities(src)
+        if src:sub(1, 2) == "//" then
+            src = "https:" .. src
+        elseif src:sub(1, 1) == "/" then
+            src = base .. src
+        end
+        local width = tonumber(tag:match('%swidth="(%d+)"'))
+        local height = tonumber(tag:match('%sheight="(%d+)"'))
+        if not width or not height or width < 50 or height < 50 then return "" end
+        local ext = (src:gsub("%?.*$", "")):match("%.(%a%a%a?%a?)$")
+        ext = ext and ext:lower()
+        if not ext or not IMAGE_EXT[ext] then return "" end
+        -- Wikimedia thumbnails come in fixed widths; fetch the 500 px one, the CSS shows it at the full text width.
+        if src:find("/thumb/", 1, true) then
+            src = src:gsub("/(%d+)px%-", function(px)
+                if tonumber(px) < Html.PHOTO_WIDTH then return "/" .. Html.PHOTO_WIDTH .. "px-" end
+            end, 1)
+        end
+        local file = tag:match('%sdata%-file="([^"]*)"')
+        file = file and Html.decode_entities(file)
+        local path = registry.add(src, ext, width, height, file)
+        if not path then return "" end
+        return string.format('<img class="wvimg" src="%s" alt=""/>', path)
+    end))
+end
+
+return Html

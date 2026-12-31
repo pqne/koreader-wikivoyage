@@ -1,0 +1,294 @@
+-- Builds the files of an EPUB 2 for a finalized wvbundle. Pure, no KOReader dependencies
+-- except Epub.write(), which gets KOReader's ffi/archiver passed in.
+
+local Html = require("wvhtml")
+
+local Epub = {}
+
+local esc = Html.escape_attr
+
+local STYLESHEET = [[
+body { text-align: left; text-indent: 0; }
+p, li, dd, blockquote { text-align: justify; }
+p.wvgroup, p.wvindexhead, figcaption, td, th { text-align: left; }
+h1, h2, h3, h4, h5, h6 { margin-top: 0.7em; margin-bottom: 0.4em; hyphens: none; text-align: start; page-break-after: avoid; page-break-inside: avoid; }
+h1 { font-size: 150%; }
+h2 { font-size: 135%; }
+h3 { font-size: 120%; }
+h4 { font-size: 110%; }
+h1.wvtitle { page-break-before: always; margin-top: 0; }
+p { margin-top: 0; margin-bottom: 0.4em; text-indent: 1.2em; }
+h1 + p, h2 + p, h3 + p, h4 + p, div + p, figure + p, table + p, ul + p, ol + p, dl + p, blockquote + p, .mw-parser-output > p:first-child { text-indent: 0; }
+li p, dd p, td p, th p, figcaption p, div.cover p { text-indent: 0; }
+ul, ol { margin: 0.3em 0; }
+li { margin-bottom: 0.25em; }
+dl { margin-left: 0; }
+dd { margin-left: 1.3em; }
+table { font-size: 90%; margin: 0.5em 0; border-spacing: 1px; }
+th, td { padding: 3px; }
+th { background-color: #DDD; text-align: center; }
+sup, sub { font-size: 70%; }
+a { display: inline; text-decoration: underline; color: inherit; font-weight: inherit; font-size: inherit; vertical-align: baseline; }
+a.nolink { text-decoration: none; }
+p.wvsource { font-size: 80%; font-style: italic; margin-bottom: 1em; }
+p.wvindexhead { font-size: 80%; font-style: italic; text-align: center; }
+.listing-name { font-weight: bold; }
+.listing-phone-symbol { text-decoration: none; }
+.regionlistitem-colorcell { width: 0.6em; }
+.hatnote { font-style: italic; margin-bottom: 0.5em; }
+img { max-width: 100%; }
+img.wvimg { width: 100%; height: auto; }
+div.cover { text-align: center; page-break-after: always; }
+div.cover img { max-width: 100%; max-height: 100%; }
+figure { width: 80%; margin: 0.5em auto; padding: 0; text-align: center; text-indent: 0; page-break-inside: avoid; }
+figcaption { font-size: 85%; font-style: italic; }
+]]
+
+local function xhtml(lang, title, body)
+    return string.format([[<html xmlns="http://www.w3.org/1999/xhtml" lang="%s">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+  <title>%s</title>
+  <link type="text/css" rel="stylesheet" href="stylesheet.css"/>
+</head>
+<body>
+%s
+</body>
+</html>
+]], esc(lang), Html.escape(title), body)
+end
+
+local function build_ncx(entries, uid, title)
+    local parts, cur, depth = {}, 0, 1
+    for i, e in ipairs(entries) do
+        local level = math.min(e.level, cur + 1)
+        while cur >= level do
+            parts[#parts + 1] = "</navPoint>"
+            cur = cur - 1
+        end
+        cur = level
+        if level > depth then depth = level end
+        parts[#parts + 1] = string.format(
+            '<navPoint id="n%d" playOrder="%d"><navLabel><text>%s</text></navLabel><content src="%s"/>',
+            i, i, Html.escape(e.label), esc(e.src))
+    end
+    while cur > 0 do
+        parts[#parts + 1] = "</navPoint>"
+        cur = cur - 1
+    end
+    return string.format([[<?xml version='1.0' encoding='utf-8'?>
+<!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head>
+    <meta name="dtb:uid" content="%s"/>
+    <meta name="dtb:depth" content="%d"/>
+    <meta name="dtb:totalPageCount" content="0"/>
+    <meta name="dtb:maxPageNumber" content="0"/>
+  </head>
+  <docTitle><text>%s</text></docTitle>
+  <navMap>
+%s
+  </navMap>
+</ncx>
+]], esc(uid), depth, Html.escape(title), table.concat(parts, "\n"))
+end
+
+local function index_page(bundle, opts)
+    local root = bundle.pages[1]
+    local lines = {
+        string.format('<h1 class="wvtitle">%s</h1>', Html.escape(root.title)),
+        string.format('<p class="wvindexhead">Wikivoyage %s &#8211; %s</p>', esc(bundle.lang:upper()), Html.escape(opts.saved or "")),
+        string.format('<p>%s</p>', Html.escape(opts.intro or "Pages in this book:")),
+        "<ul>",
+    }
+    local group
+    for _, page in ipairs(bundle.pages) do
+        if page.group ~= group then
+            group = page.group
+            lines[#lines + 1] = "</ul>"
+            if group then lines[#lines + 1] = string.format('<p class="wvgroup"><b>%s</b></p>', Html.escape(group)) end
+            lines[#lines + 1] = "<ul>"
+        end
+        lines[#lines + 1] = string.format('<li><a href="%s">%s</a></li>', page.file, Html.escape(page.title))
+    end
+    lines[#lines + 1] = "</ul>"
+    lines[#lines + 1] = string.format(
+        '<p class="wvsource">%s</p>',
+        Html.escape(opts.license or "Text from Wikivoyage, licensed CC BY-SA. The last page tells how this book was made and lists sources and licenses."))
+    return xhtml(bundle.lang, root.title, table.concat(lines, "\n"))
+end
+
+local function history_url(lang, title)
+    local enc = title:gsub(" ", "_"):gsub("[^%w%-_%.~/:%(%),!*;@=+$']", function(c) return string.format("%%%02X", c:byte()) end)
+    return string.format("https://%s.wikivoyage.org/w/index.php?title=%s&action=history", lang, enc)
+end
+
+local function commons_url(file)
+    local name = file:gsub("^[^:]*:", "")
+    name = name:gsub(" ", "_"):gsub("[^%w%-_%.~/:%(%),!*;@=+$']", function(c) return string.format("%%%02X", c:byte()) end)
+    return "https://commons.wikimedia.org/wiki/File:" .. name
+end
+
+-- The last page: where the text and the photos come from and under which licenses.
+local function credits_page(bundle, opts)
+    local s = opts.credits or {}
+    local about = opts.about or {}
+    local lines = {
+        string.format('<h1 class="wvtitle">%s</h1>', Html.escape(about.title or "About this book")),
+        string.format('<p>%s</p>', Html.escape(about.text or "This book was generated from Wikivoyage with the Wikivoyage plugin for KOReader. Wikivoyage changes constantly: check the online pages for current information.")),
+        string.format('<h2>%s</h2>', Html.escape(s.title or "Sources and licenses")),
+        string.format('<p>%s</p>', Html.escape(s.text or "The text of this book comes from Wikivoyage and was written by its contributors. It is available under the Creative Commons Attribution-ShareAlike license (CC BY-SA 4.0; older contributions 3.0). The pages were only reformatted for e-readers (layout, links, photos); the wording was not changed. If you pass this book on, keep this notice and share it under the same license.")),
+        '<p><a href="https://creativecommons.org/licenses/by-sa/4.0/">creativecommons.org/licenses/by-sa/4.0</a></p>',
+        string.format('<h3>%s</h3>', Html.escape(s.authors or "Authors")),
+        string.format('<p>%s</p>', Html.escape(s.authors_text or "The authors of each page are listed in its page history:")),
+        "<ul>",
+    }
+    for _, page in ipairs(bundle.pages) do
+        local url = history_url(bundle.lang, page.title)
+        lines[#lines + 1] = string.format('<li>%s (<a href="%s">%s</a>)</li>', Html.escape(page.title), esc(url),
+            Html.escape(s.history or "page history"))
+    end
+    lines[#lines + 1] = "</ul>"
+    local photos = {}
+    for _, img in ipairs(bundle.images) do
+        if img.data and img.file then photos[#photos + 1] = img.file end
+    end
+    if #photos > 0 then
+        lines[#lines + 1] = string.format('<h3>%s</h3>', Html.escape(s.photos or "Photos"))
+        lines[#lines + 1] = string.format('<p>%s</p>', Html.escape(s.photos_text or "Each photo has its own license (mostly CC BY-SA, CC BY or public domain); author and license are on its file page:"))
+        lines[#lines + 1] = "<ul>"
+        for _, file in ipairs(photos) do
+            lines[#lines + 1] = string.format('<li><a href="%s">%s</a></li>', esc(commons_url(file)), Html.escape((file:gsub("^[^:]*:", ""))))
+        end
+        lines[#lines + 1] = "</ul>"
+    end
+    lines[#lines + 1] = string.format('<p class="wvsource">%s</p>', Html.escape(s.tool or "Made with the Wikivoyage plugin for KOReader (AGPL-3.0)."))
+    return xhtml(bundle.lang, about.title or "About this book", table.concat(lines, "\n"))
+end
+
+-- Returns an array of { path = , data = , store = true|false } (without the "mimetype" entry).
+function Epub.build(bundle, opts)
+    opts = opts or {}
+    local root = bundle.pages[1]
+    local book_title = opts.title or root.title
+    local uid = string.format("wikivoyage_%s_%s_%s", bundle.lang, tostring(root.pageid or 0), tostring(root.revid or 0))
+    local files = {}
+    local function add(path, data, store)
+        files[#files + 1] = { path = path, data = data, store = store or false }
+    end
+
+    add("META-INF/container.xml", [[<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>]])
+
+    local manifest = {
+        '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
+        '<item id="css" href="stylesheet.css" media-type="text/css"/>',
+        '<item id="index" href="index.html" media-type="application/xhtml+xml"/>',
+    }
+    local spine = { '<itemref idref="index"/>' }
+    local nav = { { level = 1, label = opts.index_label or "Pages in this book", src = "index.html" } }
+    local meta_cover, guide = "", ""
+    if opts.cover then
+        add("OEBPS/images/cover.jpg", opts.cover, true)
+        add("OEBPS/cover.html", xhtml(bundle.lang, book_title,
+            '<div class="cover"><img src="images/cover.jpg" alt="Cover"/></div>'))
+        table.insert(manifest, '<item id="cover-image" href="images/cover.jpg" media-type="image/jpeg"/>')
+        table.insert(manifest, '<item id="cover" href="cover.html" media-type="application/xhtml+xml"/>')
+        table.insert(spine, 1, '<itemref idref="cover"/>')
+        meta_cover = '<meta name="cover" content="cover-image"/>'
+        guide = '<guide><reference type="cover" title="Cover" href="cover.html"/></guide>'
+    end
+
+    add("OEBPS/index.html", index_page(bundle, opts))
+
+    local current_group
+    for i, page in ipairs(bundle.pages) do
+        local id = string.format("page%03d", i)
+        manifest[#manifest + 1] = string.format('<item id="%s" href="%s" media-type="application/xhtml+xml"/>', id, page.file)
+        spine[#spine + 1] = string.format('<itemref idref="%s"/>', id)
+        local base = 1
+        if page.group then
+            if page.group ~= current_group then
+                nav[#nav + 1] = { level = 1, label = page.group, src = page.file }
+                current_group = page.group
+            end
+            base = 2
+        else
+            current_group = nil
+        end
+        nav[#nav + 1] = { level = base, label = page.title, src = page.file }
+        for _, s in ipairs(page.sections or {}) do
+            if s.level <= 1 then
+                nav[#nav + 1] = { level = base + 1, label = s.line, src = page.file .. "#" .. s.anchor }
+            end
+        end
+        local body = string.format('<h1 class="wvtitle">%s</h1>\n%s', Html.escape(page.title), page.body)
+        add("OEBPS/" .. page.file, xhtml(bundle.lang, page.title, body))
+    end
+
+    manifest[#manifest + 1] = '<item id="credits" href="credits.html" media-type="application/xhtml+xml"/>'
+    spine[#spine + 1] = '<itemref idref="credits"/>'
+    nav[#nav + 1] = { level = 1, label = (opts.about and opts.about.title) or "About this book", src = "credits.html" }
+    add("OEBPS/credits.html", credits_page(bundle, opts))
+
+    for i, img in ipairs(bundle.images) do
+        if img.data then
+            manifest[#manifest + 1] = string.format('<item id="img%d" href="%s" media-type="%s"/>', i, img.path, img.mime)
+            add("OEBPS/" .. img.path, img.data, img.mime ~= "image/svg+xml")
+        end
+    end
+
+    add("OEBPS/stylesheet.css", STYLESHEET)
+    add("OEBPS/toc.ncx", build_ncx(nav, uid, book_title))
+    add("OEBPS/content.opf", string.format([[<?xml version='1.0' encoding='utf-8'?>
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" unique-identifier="bookid" version="2.0">
+  <metadata>
+    <dc:title>%s</dc:title>
+    <dc:creator>Wikivoyage contributors</dc:creator>
+    <dc:identifier id="bookid">%s</dc:identifier>
+    <dc:language>%s</dc:language>
+    <dc:publisher>Wikivoyage (saved with the KOReader Wikivoyage plugin)</dc:publisher>
+    <dc:subject>Travel</dc:subject>
+    <dc:description>%s</dc:description>
+    <dc:rights>CC BY-SA</dc:rights>
+    %s
+  </metadata>
+  <manifest>
+    %s
+  </manifest>
+  <spine toc="ncx">
+    %s
+  </spine>
+  %s
+</package>
+]], Html.escape(book_title), esc(uid), esc(bundle.lang), Html.escape(string.format("%d page(s), saved %s", #bundle.pages, opts.saved or "")),
+        meta_cover, table.concat(manifest, "\n    "), table.concat(spine, "\n    "), guide))
+
+    return files
+end
+
+-- Writes files to path through KOReader's ffi/archiver (passed in so tests can substitute it).
+function Epub.write(files, path, Archiver)
+    local writer = Archiver.Writer:new{}
+    local tmp = path .. ".tmp"
+    if not writer:open(tmp, "epub") then
+        return false, "Cannot create " .. tmp
+    end
+    local mtime = os.time()
+    writer:setZipCompression("store")
+    writer:addFileFromMemory("mimetype", "application/epub+zip", mtime)
+    for _, f in ipairs(files) do
+        writer:setZipCompression(f.store and "store" or "deflate")
+        writer:addFileFromMemory(f.path, f.data, mtime)
+    end
+    writer:close()
+    local ok, err = os.rename(tmp, path)
+    if not ok then return false, err end
+    return true
+end
+
+return Epub
