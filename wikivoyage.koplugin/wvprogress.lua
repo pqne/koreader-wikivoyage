@@ -1,5 +1,5 @@
--- One progress dialog for a whole download: a title, the current step as text, a single bar (a fixed total that only grows
--- forward, see wvdownload) and a Cancel button. KOReader runtime only.
+-- One progress dialog for a whole download: a title, the current step as text, a single bar (its total is corrected while the
+-- download runs, see wvdownload and fraction below) and a Cancel button. KOReader runtime only.
 --
 -- The dialog also works as the "trap widget" of Trapper:dismissableRunInSubprocess: while a request runs in the background,
 -- tapping Cancel calls `dismiss_callback`, which stops that request. Between requests the cancellation is a flag.
@@ -99,11 +99,19 @@ function Progress:close()
     UIManager:close(self)
 end
 
--- never smaller than before: a correction of the total (the real number of photos) must not move the bar back
+-- The bar shows the work done so far, then the rest of the bar stands for the remaining work: when the total changes (the
+-- real number of photos, a photo that takes longer than guessed) the bar keeps its place and what is left of it is
+-- rescaled to what is left to do. It never moves back and never waits for the work to catch up.
 local function fraction(self)
-    local f = math.max(0, math.min(1, self.done / math.max(self.total, 1)))
-    self._peak = math.max(self._peak or 0, f)
-    return self._peak
+    local base_fraction, base_done = self._f0 or 0, self._d0 or 0
+    local left = math.max(self.total - base_done, 1e-9)
+    local f = base_fraction + (1 - base_fraction) * (self.done - base_done) / left
+    return math.max(0, math.min(1, f))
+end
+
+local function rebase(self)
+    self._f0 = fraction(self)
+    self._d0 = self.done
 end
 
 -- What the bar shows (0..1).
@@ -120,11 +128,13 @@ function Progress:redraw(force)
 end
 
 function Progress:setTotal(n)
+    rebase(self)
     self.total = n
     self:redraw()
 end
 
 function Progress:addTotal(n)
+    rebase(self)
     self.total = self.total + n
     self:redraw()
 end

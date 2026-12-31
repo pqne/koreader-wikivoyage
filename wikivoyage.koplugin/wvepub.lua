@@ -2,7 +2,6 @@
 -- except Epub.write(), which gets KOReader's ffi/archiver passed in.
 
 local Html = require("wvhtml")
-local ICON = require("wvicon")
 
 local Epub = {}
 
@@ -38,9 +37,7 @@ caption { font-weight: bold; text-align: left; }
 sup, sub { font-size: 70%; }
 a { display: inline; text-decoration: underline; color: inherit; font-weight: inherit; font-size: inherit; vertical-align: baseline; }
 a.nolink { text-decoration: none; }
-a.wvext { text-decoration: none; }
-a.wvwiki { text-decoration: none; border-bottom: 1px dashed; }
-img.wvext { width: auto; max-width: none; height: 0.8em; margin-left: 0.25em; vertical-align: baseline; }
+a.wvext { text-decoration: none; border-bottom: 1px dashed; }
 p.wvsource { font-size: 80%; font-style: italic; margin-bottom: 1em; }
 .listing-name { font-weight: bold; }
 .listing-phone-symbol { text-decoration: none; }
@@ -197,14 +194,14 @@ local function credits_page(bundle, opts)
         string.format('<p>%s</p>', Html.escape(about.text or "This book was generated from Wikivoyage with the Wikivoyage plugin for KOReader. Wikivoyage changes constantly: check the online pages for current information.")),
         string.format('<h2>%s</h2>', Html.escape(s.title or "Sources and licenses")),
         string.format('<p>%s</p>', Html.escape(s.text or "The text of this book comes from Wikivoyage and was written by its contributors. It is available under the Creative Commons Attribution-ShareAlike license (CC BY-SA 4.0; older contributions 3.0). The pages were only reformatted for e-readers (layout, links, photos); the wording was not changed. If you pass this book on, keep this notice and share it under the same license.")),
-        '<p><a href="https://creativecommons.org/licenses/by-sa/4.0/">creativecommons.org/licenses/by-sa/4.0</a></p>',
+        '<p><a class="wvext" href="https://creativecommons.org/licenses/by-sa/4.0/">creativecommons.org/licenses/by-sa/4.0</a></p>',
         string.format('<h3>%s</h3>', Html.escape(s.authors or "Authors")),
         string.format('<p>%s</p>', Html.escape(s.authors_text or "The authors of each page are listed in its page history:")),
         "<ul>",
     }
     for _, page in ipairs(bundle.pages) do
         local url = history_url(bundle.lang, page.title)
-        lines[#lines + 1] = string.format('<li>%s (<a href="%s">%s</a>)</li>', Html.escape(page.title), esc(url),
+        lines[#lines + 1] = string.format('<li>%s (<a class="wvext" href="%s">%s</a>)</li>', Html.escape(page.title), esc(url),
             Html.escape(s.history or "page history"))
     end
     lines[#lines + 1] = "</ul>"
@@ -217,7 +214,7 @@ local function credits_page(bundle, opts)
         lines[#lines + 1] = string.format('<p>%s</p>', Html.escape(s.photos_text or "Each photo has its own license (mostly CC BY-SA, CC BY or public domain); author and license are on its file page:"))
         lines[#lines + 1] = "<ul>"
         for _, file in ipairs(photos) do
-            lines[#lines + 1] = string.format('<li><a href="%s">%s</a></li>', esc(commons_url(file)), Html.escape((file:gsub("^[^:]*:", ""))))
+            lines[#lines + 1] = string.format('<li><a class="wvext" href="%s">%s</a></li>', esc(commons_url(file)), Html.escape((file:gsub("^[^:]*:", ""))))
         end
         lines[#lines + 1] = "</ul>"
     end
@@ -288,13 +285,6 @@ function Epub.build(bundle, opts)
     nav[#nav + 1] = { level = 1, label = (opts.about and opts.about.title) or "About this book", src = "credits.html" }
     add("OEBPS/credits.html", credits_page(bundle, opts))
 
-    for _, page in ipairs(bundle.pages) do
-        if page.body:find(Html.EXTERNAL_ICON, 1, true) then
-            manifest[#manifest + 1] = string.format('<item id="webicon" href="%s" media-type="image/png"/>', Html.EXTERNAL_ICON)
-            add("OEBPS/" .. Html.EXTERNAL_ICON, ICON, true)
-            break
-        end
-    end
     for i, img in ipairs(bundle.images) do
         if img.data then
             manifest[#manifest + 1] = string.format('<item id="img%d" href="%s" media-type="%s"/>', i, img.path, img.mime)

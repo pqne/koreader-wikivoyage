@@ -614,8 +614,7 @@ function Download.run(root, groups, opts)
                 language_name(lang), root.title, date_text),
             items = {
                 _("Underlined text: a page in this book. Tap it to jump there."),
-                _("Dashed underline: a Wikivoyage page that is not in this book. Needs an internet connection."),
-                _("Text followed by a globe: another website. Tap the globe; needs an internet connection."),
+                _("Dashed underline: a page on the internet. Needs an internet connection."),
             },
         },
         description = description,

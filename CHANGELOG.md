@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+- Every external link has a dashed underline on its text (also on the About page); the globe is gone. Internal links keep the solid underline, and "How to read this book" explains the two looks.
+- The progress bar no longer waits when the total is corrected (the real number of photos, the timing of the first photos): it keeps its place and the rest of the bar stands for the remaining work.
+
 ## 0.8.0
 - Climate charts are plain tables (months, highest and lowest temperature, precipitation, snow) instead of a jumble of numbers; the imperial copy is left out.
 - Travel topics are split: practical advice (Pickpockets, Common scams, Tipping) stays "Travel topics"; history, itineraries and themes (Via Baltica, Russian Empire, Cold War Europe) form "Further reading". Both are in the recommended book, but not on the cover.
