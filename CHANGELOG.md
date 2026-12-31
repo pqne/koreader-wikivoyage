@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.1
+- Links that leave the book are easy to tell from internal ones: another website is plain text followed by a small globe that is the link; another Wikivoyage page that is not in the book keeps its text as the link, with a dashed underline; internal links stay underlined. A link whose text is an address (https://..., www....) stays as it was.
+
 ## 0.7.0
 - Travel topics linked from a page (Pickpockets, Common scams, UNESCO World Heritage List, ...) form their own group, kept off the cover.
 - The recommended book now includes the topics for every kind of page except a topic, and the parent pages (region, then country; not super-regions or continents) for a city, region or district. Kraków: 50 pages.

@@ -278,6 +278,33 @@ function Html.rewrite_links(html, ctx)
     end))
 end
 
+-- Links that leave the book, in three looks (what is internal and what needs the internet is visible at a glance):
+--   in the book: underlined text (as the source has it)
+--   another Wikivoyage page: the text with a dashed underline, no mark
+--   any other website: plain text followed by a small globe that is the link
+-- Run after collect_images, which rewrites images.
+Html.EXTERNAL_ICON = "images/web.png"
+
+-- Is the visible text of a link an address itself ("https://example.org/x", "www.example.org", "example.org/menu")?
+-- Those already look like what they are and stay underlined links as before.
+local function looks_like_address(inner)
+    local text = inner:gsub("<[^>]*>", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" or text:find("%s") then return false end
+    return text:find("^https?://") ~= nil or text:find("^www%.") ~= nil or text:find("^[%w%-]+%.[%w%.%-]+%a/?%S*$") ~= nil
+end
+
+function Html.mark_external(html)
+    return (html:gsub("<a(%s[^>]*)>(.-)</a>", function(attrs, inner)
+        local href = attrs:match('%shref="(https?://[^"]*)"')
+        if not href or looks_like_address(inner) then return nil end
+        -- another Wikivoyage page that is not in the book: the text stays the link, with a dashed underline
+        if href:find("^https?://[%w%-]+%.wikivoyage%.org/") then
+            return '<a class="wvwiki" href="' .. href .. '">' .. inner .. "</a>"
+        end
+        return inner .. '<a class="wvext" href="' .. href .. '"><img class="wvext" src="' .. Html.EXTERNAL_ICON .. '" alt="[web]"/></a>'
+    end))
+end
+
 Html.PHOTO_WIDTH = 500
 Html.MAX_PHOTO_HEIGHT = 1.1 -- of the text width (a page of text is about 1.3 to 1.4 times as high as wide): leaves room for the caption
 

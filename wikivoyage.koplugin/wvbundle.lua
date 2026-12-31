@@ -73,7 +73,7 @@ function Bundle:finalize(opts)
                 end,
             })
         end
-        page.body = html
+        page.body = Html.mark_external(html)
         page.html = nil
     end
 end

@@ -225,7 +225,7 @@ local function mkpage(ttl, html, extra)
 end
 local b = Bundle.new("en")
 assert(b:add(mkpage("Frankfurt",
-    '<p><a href="/wiki/Frankfurt/Altstadt#Eat">Alt</a> <a href="/wiki/Frankfurt_am_Main">fam</a> <a href="/wiki/Hesse">H</a></p>'
+    '<p><a href="/wiki/Frankfurt/Altstadt#Eat">Alt</a> <a href="/wiki/Frankfurt_am_Main">fam</a> <a href="/wiki/Hesse">H</a> <a href="https://example.org/x">Site</a></p>'
     .. '<figure typeof="mw:File/Thumb"><img src="//thumb/p.jpg" width="250" height="100"/></figure>',
     { sections = { { level = 1, number = "1", line = "Understand", anchor = "Understand" }, { level = 2, number = "1.1", line = "Districts", anchor = "Districts" }, { level = 3, number = "1.1.1", line = "Deep", anchor = "Deep" } } }),
     "Frankfurt"))
@@ -237,7 +237,18 @@ b:finalize({ images = true })
 eq(#b.images, 1, "bundle collected one image")
 has(b.pages[1].body, '<a href="p002.html#Eat">Alt</a>', "bundle links to subpage")
 has(b.pages[1].body, '<a href="p001.html">fam</a>', "bundle redirect link points to its page")
-has(b.pages[1].body, 'href="https://en.wikivoyage.org/wiki/Hesse"', "bundle link outside bundle is absolute")
+has(b.pages[1].body, '<a class="wvwiki" href="https://en.wikivoyage.org/wiki/Hesse">H</a>', "a Wikivoyage page outside the book keeps its text as the link (dashed underline, no mark)")
+lacks(b.pages[1].body, 'Hesse"><img', "a Wikivoyage link has no icon")
+has(b.pages[1].body, 'Site<a class="wvext" href="https://example.org/x"><img class="wvext" src="images/web.png" alt="[web]"/></a>', "another website is plain text followed by a globe that is the link")
+lacks(b.pages[1].body, '<a href="https://example.org/x">', "the text of another website is not the link")
+has(b.pages[1].body, '<a href="p002.html#Eat">Alt</a>', "an internal link stays an underlined text link")
+for _, shown in ipairs({ "https://example.org/a", "http://example.org", "www.example.org", "example.org/menu", "<b>example.de</b>" }) do
+    local plain = '<a href="https://example.org/a">' .. shown .. '</a>'
+    eq(Html.mark_external(plain), plain, "a link whose text is an address is left as it was: " .. shown)
+end
+has(Html.mark_external('<a href="https://example.org/a">Official website</a>'), 'wvext', "a link with words gets the globe")
+has(Html.mark_external('<a href="https://example.org/a">e.g. this</a>'), 'wvext', "text with spaces is not an address")
+has(Html.mark_external('<p><a href="mailto:x@y.z">mail</a> <a class="nolink">n</a></p>'), '<a href="mailto:x@y.z">mail</a> <a class="nolink">n</a>', "only http(s) links get the globe")
 has(b.pages[2].body, '<a href="p001.html">up</a>', "bundle subpage links back")
 b.images[1].data = "PNGDATA"
 local files = Epub.build(b, { saved = "2026-12-30", title = "Frankfurt (Wikivoyage EN)" })
@@ -248,6 +259,10 @@ for _, name in ipairs({ "META-INF/container.xml", "OEBPS/content.opf", "OEBPS/to
 end
 has(by_path["OEBPS/content.opf"], '<itemref idref="page002"/>', "opf spine")
 has(by_path["OEBPS/content.opf"], 'href="images/img00001.jpg" media-type="image/jpeg"', "opf image")
+has(by_path["OEBPS/content.opf"], 'href="images/web.png" media-type="image/png"', "opf has the globe icon when a page links out")
+eq(by_path["OEBPS/images/web.png"]:sub(2, 4), "PNG", "the globe icon is a PNG in the book")
+has(by_path["OEBPS/stylesheet.css"], "img.wvext", "stylesheet sizes the globe")
+has(by_path["OEBPS/stylesheet.css"], "a.wvwiki { text-decoration: none; border-bottom: 1px dashed; }", "stylesheet dashes the Wikivoyage links")
 lacks(by_path["OEBPS/toc.ncx"], "#Understand", "ncx has no section entries (the page is the lowest level)")
 lacks(by_path["OEBPS/toc.ncx"], "Understand", "ncx does not list the sections' names")
 -- flat TOC: the index and every page are top-level entries
@@ -343,7 +358,8 @@ eq(many:capped_images(10, 400)[1].order, 11, "the photos after the first ten are
 
 -- failed image is removed again
 b:drop_images({ ["images/img00001.jpg"] = true })
-lacks(b.pages[1].body, "<img", "drop_images")
+lacks(b.pages[1].body, "images/img00001", "drop_images")
+has(b.pages[1].body, "images/web.png", "drop_images keeps the globe icon")
 
 print(string.format("%d checks, %d failures", count, failures))
 os.exit(failures == 0 and 0 or 1)

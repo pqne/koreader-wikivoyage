@@ -2,6 +2,7 @@
 -- except Epub.write(), which gets KOReader's ffi/archiver passed in.
 
 local Html = require("wvhtml")
+local ICON = require("wvicon")
 
 local Epub = {}
 
@@ -32,6 +33,9 @@ th { background-color: #DDD; text-align: center; }
 sup, sub { font-size: 70%; }
 a { display: inline; text-decoration: underline; color: inherit; font-weight: inherit; font-size: inherit; vertical-align: baseline; }
 a.nolink { text-decoration: none; }
+a.wvext { text-decoration: none; }
+a.wvwiki { text-decoration: none; border-bottom: 1px dashed; }
+img.wvext { width: auto; max-width: none; height: 0.8em; margin-left: 0.25em; vertical-align: baseline; }
 p.wvsource { font-size: 80%; font-style: italic; margin-bottom: 1em; }
 p.wvindexhead { font-size: 80%; font-style: italic; text-align: center; }
 .listing-name { font-weight: bold; }
@@ -235,6 +239,13 @@ function Epub.build(bundle, opts)
     nav[#nav + 1] = { level = 1, label = (opts.about and opts.about.title) or "About this book", src = "credits.html" }
     add("OEBPS/credits.html", credits_page(bundle, opts))
 
+    for _, page in ipairs(bundle.pages) do
+        if page.body:find(Html.EXTERNAL_ICON, 1, true) then
+            manifest[#manifest + 1] = string.format('<item id="webicon" href="%s" media-type="image/png"/>', Html.EXTERNAL_ICON)
+            add("OEBPS/" .. Html.EXTERNAL_ICON, ICON, true)
+            break
+        end
+    end
     for i, img in ipairs(bundle.images) do
         if img.data then
             manifest[#manifest + 1] = string.format('<item id="img%d" href="%s" media-type="%s"/>', i, img.path, img.mime)
