@@ -88,6 +88,27 @@ function Net.fetch_lead_image(lang, title)
     return Net.fetch_image(url)
 end
 
+-- Titles (in the order of the page) of the linked articles that are filed under this page in the guide hierarchy.
+function Net.fetch_children(lang, page)
+    local Html = require("wvhtml")
+    if not page.pageid then return nil end
+    local linked = Html.linked_titles(page.html, page.articles, page.title)
+    local children = {}
+    for first = 1, #linked, 50 do
+        local batch = {}
+        for i = first, math.min(first + 49, #linked) do batch[#batch + 1] = linked[i] end
+        local t = get_json(Api.children_url(lang, batch))
+        if t then
+            for title in pairs(Api.parse_children(t, page.pageid)) do children[title] = true end
+        end
+    end
+    local list = {}
+    for _, title in ipairs(linked) do
+        if children[title] then list[#list + 1] = title end
+    end
+    return list
+end
+
 function Net.search(lang, text)
     local t, err = get_json(Api.search_url(lang, text))
     if not t then return nil, err end

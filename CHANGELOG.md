@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+- Districts that are not subpages are found through the guide hierarchy (Riga: Vecrīga, Riga Centrs, ...).
+- The parts of the parts (Manhattan's districts under New York City) are offered once, with Skip / Add within the limit / Add all.
+- All limits (pages per download, photos per page, photos per book) are off until you set them; with a limit you can still choose "all" at the prompt.
+- The page with its parts is the first save option, and a "Recommended" entry knows the kind of page (city, region, country) from the English Wikivoyage's categories: a city with everything around it, a region or country with its parts, a continent, district or topic on its own.
+
 ## 0.5.1
 - A selection with more pages than the page limit is no longer cut silently: a dialog offers only the first N, all of them, or cancel. The setting is called "Pages per download" and sits next to the photo limits on the start screen.
 

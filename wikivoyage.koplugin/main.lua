@@ -30,9 +30,10 @@ local REGIONS = {
     de = { "Afrika", "Antarktis", "Asien", "Europa", "Nordamerika", "Ozeanien", "Südamerika" },
 }
 
-local MAX_PAGES_CHOICES = { 20, 40, 60, 100 }
-local PHOTOS_PAGE_CHOICES = { 10, 20, 40, 80, 160 }
-local PHOTOS_BOOK_CHOICES = { 100, 200, 400, 800 }
+-- 0 = no limit (the default: a limit only exists once the user sets one)
+local MAX_PAGES_CHOICES = { 0, 20, 40, 60, 100 }
+local PHOTOS_PAGE_CHOICES = { 0, 10, 20, 40, 80, 160 }
+local PHOTOS_BOOK_CHOICES = { 0, 100, 200, 400, 800 }
 
 local WVMenu = Menu:extend{
     is_borderless = true,
@@ -122,16 +123,26 @@ function Wikivoyage:saveDir()
     return self.settings:readSetting("dir") or (filemanagerutil.getHomeFolder() .. "/Wikivoyage")
 end
 
+-- A limit as a number, or nil for "no limit".
+local function limit_value(v)
+    if type(v) == "number" and v > 0 then return v end
+    return nil
+end
+
+local function limit_text(v)
+    return v and tostring(v) or _("no limit")
+end
+
 function Wikivoyage:maxPages()
-    return self.settings:readSetting("max_pages", 60)
+    return limit_value(self.settings:readSetting("max_pages"))
 end
 
 function Wikivoyage:photosPerPage()
-    return self.settings:readSetting("photos_per_page", 40)
+    return limit_value(self.settings:readSetting("photos_per_page"))
 end
 
 function Wikivoyage:photosPerBook()
-    return self.settings:readSetting("photos_per_book", 400)
+    return limit_value(self.settings:readSetting("photos_per_book"))
 end
 
 local function next_choice(choices, current)
@@ -246,26 +257,26 @@ function Wikivoyage:viewHome()
     })
     if self:withImages() then
         table.insert(items, {
-            text = T(_("Photos per page: %1"), self:photosPerPage()),
+            text = T(_("Photos per page: %1"), limit_text(self:photosPerPage())),
             callback = function()
-                self.settings:saveSetting("photos_per_page", next_choice(PHOTOS_PAGE_CHOICES, self:photosPerPage()))
+                self.settings:saveSetting("photos_per_page", next_choice(PHOTOS_PAGE_CHOICES, self:photosPerPage() or 0))
                 self.settings:flush()
                 self:viewHome()
             end,
         })
         table.insert(items, {
-            text = T(_("Photos per book: %1"), self:photosPerBook()),
+            text = T(_("Photos per book: %1"), limit_text(self:photosPerBook())),
             callback = function()
-                self.settings:saveSetting("photos_per_book", next_choice(PHOTOS_BOOK_CHOICES, self:photosPerBook()))
+                self.settings:saveSetting("photos_per_book", next_choice(PHOTOS_BOOK_CHOICES, self:photosPerBook() or 0))
                 self.settings:flush()
                 self:viewHome()
             end,
         })
     end
     table.insert(items, {
-        text = T(_("Pages per download: %1"), self:maxPages()),
+        text = T(_("Pages per download: %1"), limit_text(self:maxPages())),
         callback = function()
-            self.settings:saveSetting("max_pages", next_choice(MAX_PAGES_CHOICES, self:maxPages()))
+            self.settings:saveSetting("max_pages", next_choice(MAX_PAGES_CHOICES, self:maxPages() or 0))
             self.settings:flush()
             self:viewHome()
         end,
@@ -447,7 +458,7 @@ local function restrict(groups, keep)
         for _, t in ipairs(g.titles) do
             if keep[t] then titles[#titles + 1] = t end
         end
-        if #titles > 0 then out[#out + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, titles = titles } end
+        if #titles > 0 then out[#out + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, kind = g.kind, titles = titles } end
     end
     return out
 end
@@ -461,25 +472,46 @@ end
 function Wikivoyage:viewPage(page)
     local sub, go_next, region, other, region_title = Download.candidates(page, self.lang)
     local groups = {}
-    local function add_group(label, desc, titles, on_cover)
-        if #titles > 0 then groups[#groups + 1] = { label = label, desc = desc, on_cover = on_cover, titles = titles } end
+    local function add_group(label, desc, titles, on_cover, kind)
+        if #titles > 0 then groups[#groups + 1] = { label = label, desc = desc, on_cover = on_cover, kind = kind, titles = titles } end
     end
-    add_group(T(_("Parts of %1"), page.title), _("districts and parts"), sub)
-    add_group(T(_("Around %1"), page.title), _("nearby destinations"), go_next)
-    add_group(T(_("More from %1"), region_title or ""), T(_("more from %1"), region_title or ""), region)
-    add_group(_("Related pages"), _("related pages"), other, false)
+    add_group(T(_("Parts of %1"), page.title), _("districts and parts"), sub, nil, "parts")
+    add_group(T(_("Around %1"), page.title), _("nearby destinations"), go_next, nil, "around")
+    add_group(T(_("More from %1"), region_title or ""), T(_("more from %1"), region_title or ""), region, nil, "region")
+    add_group(_("Related pages"), _("related pages"), other, false, "related")
     local all = flatten(groups)
 
-    local items = {
-        {
-            text = _("Save this page as EPUB"),
-            callback = function() self:download(page, {}) end,
-        },
-    }
+    local items = {}
+    -- The recommended book for this kind of page: the most complete useful one, one tap.
+    local kind = Download.kind(page)
+    local recommended = Download.recommended_groups(kind, groups)
+    if #recommended > 0 then
+        local n = 1
+        for _i, g in ipairs(recommended) do n = n + #g.titles end
+        local label = ({
+            city = _("Recommended for a city"),
+            region = _("Recommended for a region"),
+            country = _("Recommended for a country"),
+        })[kind] or _("Recommended: everything around this place")
+        table.insert(items, {
+            text = label,
+            mandatory = T(N_("%1 page", "%1 pages", n), n),
+            callback = function() self:download(page, recommended) end,
+        })
+    end
     if #sub > 0 then
         table.insert(items, {
-            text = T(_("Save page + its %1 subpages"), #sub),
+            text = T(_("Save page + its %1 parts (%2 pages)"), #sub, #sub + 1),
             callback = function() self:download(page, first_groups(groups, 1)) end,
+        })
+        table.insert(items, {
+            text = _("Save this page only"),
+            callback = function() self:download(page, {}) end,
+        })
+    else
+        table.insert(items, {
+            text = _("Save this page as EPUB"),
+            callback = function() self:download(page, {}) end,
         })
     end
     local n_groups = #sub > 0 and 1 or 0
@@ -561,7 +593,7 @@ local function cut_groups(groups, limit)
         local titles = {}
         for i = 1, math.min(left, #g.titles) do titles[i] = g.titles[i] end
         left = left - #titles
-        cut[#cut + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, titles = titles }
+        cut[#cut + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, kind = g.kind, titles = titles }
     end
     return cut
 end
@@ -571,7 +603,8 @@ function Wikivoyage:download(page, groups)
         self:withNetwork(function() self:runDownload(page, chosen) end)
     end
     local count = #flatten(groups)
-    if count + 1 > self:maxPages() then
+    local max_pages = self:maxPages()
+    if max_pages and count + 1 > max_pages then
         -- over the user's limit: ask once, like for photos
         local dialog
         local function choose(chosen)
@@ -582,10 +615,10 @@ function Wikivoyage:download(page, groups)
         end
         dialog = ButtonDialog:new{
             title = T(_("This selection has %1 pages, but your limit is %2 pages per download.\n\nDownload all %1 pages? The limit can be changed on the Wikivoyage start screen."),
-                count + 1, self:maxPages()),
+                count + 1, max_pages),
             buttons = {
                 {
-                    { text = T(_("Only %1"), self:maxPages()), callback = choose(cut_groups(groups, self:maxPages() - 1)) },
+                    { text = T(_("Only %1"), max_pages), callback = choose(cut_groups(groups, max_pages - 1)) },
                     { text = T(_("All %1"), count + 1), callback = choose(groups) },
                 },
                 { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
@@ -614,6 +647,7 @@ function Wikivoyage:runDownload(page, groups, cache)
         dir = self:saveDir(),
         images = self:withImages(),
         cover_ratio = self:coverRatio(),
+        max_pages = self:maxPages(),
         max_photos_page = self:photosPerPage(),
         max_photos_total = self:photosPerBook(),
         progress = progress,
@@ -641,6 +675,9 @@ function Wikivoyage:runDownload(page, groups, cache)
     if self.ui.file_chooser then pcall(function() self.ui.file_chooser:refreshPath() end) end
 
     local text = T(_("Saved “%1” with %2."), page.title, T(N_("%1 page", "%1 pages", stats.pages), stats.pages))
+    if stats.nested_pages > 0 then
+        text = text .. "\n" .. T(N_("%1 page of the parts' own parts included.", "%1 pages of the parts' own parts included.", stats.nested_pages), stats.nested_pages)
+    end
     local failed = #stats.failed_pages > 0 or stats.failed_images > 0
     if #stats.failed_pages > 0 then
         text = text .. "\n" .. T(_("Not downloaded (%1): %2"), #stats.failed_pages, table.concat(stats.failed_pages, ", "))

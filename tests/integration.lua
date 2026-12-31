@@ -27,6 +27,11 @@ print(string.format("subpages: %d, go next: %d, region %s: %d, other links: %d",
 print("region: " .. table.concat(region, ", "))
 print("go next: " .. table.concat(go_next, ", "))
 check(#sub + #go_next + #region + #other > 0, "page has linked pages")
+if root_title == "Riga" then
+    local set = {}
+    for _, t in ipairs(sub) do set[t] = true end
+    check(set["Vecrīga"] and set["Riga Centrs"], "the districts of Riga (no subpages) are found through the guide hierarchy: " .. table.concat(sub, ", "))
+end
 
 local groups = {
     { label = "Parts of " .. root.title, desc = "districts and parts", titles = sub },

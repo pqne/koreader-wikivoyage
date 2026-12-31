@@ -23,7 +23,7 @@ function Api.page_url(lang, title)
         { "action", "parse" },
         { "format", "json" },
         { "redirects", "1" },
-        { "prop", "text|tocdata|displaytitle|revid|links|properties" },
+        { "prop", "text|tocdata|displaytitle|revid|links|properties|categories" },
         { "disablelimitreport", "1" },
         { "disableeditsection", "1" },
         { "page", title },
@@ -94,6 +94,33 @@ function Api.parse_lead(t)
     end
 end
 
+-- Which of these articles are filed directly under another page (their "geocrumb-is-in" property is that page's id)?
+-- Districts are not always subpages: Riga's are "Vecrīga", "Riga Centrs", ...
+function Api.children_url(lang, titles)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "prop", "pageprops" },
+        { "ppprop", "geocrumb-is-in" },
+        { "titles", table.concat(titles, "|") },
+    })
+end
+
+-- Titles from the response whose parent is parent_id, as a set.
+function Api.parse_children(t, parent_id)
+    local set = {}
+    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
+    if type(pages) ~= "table" then return set end
+    for _, p in pairs(pages) do
+        if type(p) == "table" and type(p.title) == "string" and type(p.pageprops) == "table" then
+            if tonumber(p.pageprops["geocrumb-is-in"]) == tonumber(parent_id) then
+                set[Html.normalize_title(p.title)] = true
+            end
+        end
+    end
+    return set
+end
+
 function Api.search_url(lang, text)
     return Api.build_url(lang, {
         { "action", "query" },
@@ -142,6 +169,14 @@ function Api.parse_page(t)
                     line = plain(s.line),
                     anchor = s.anchor,
                 }
+            end
+        end
+    end
+    page.categories = {}
+    if type(p.categories) == "table" then
+        for _, c in ipairs(p.categories) do
+            if type(c) == "table" and type(c["*"]) == "string" then
+                page.categories[#page.categories + 1] = Html.normalize_title(c["*"])
             end
         end
     end

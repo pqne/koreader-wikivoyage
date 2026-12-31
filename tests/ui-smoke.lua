@@ -42,6 +42,8 @@ shot("1-home")
 local Download = require("wvdownload")
 local page = assert(Download.fetch_page("en", title, true))
 wv:showView(function() wv:viewPage(page) end)
+assert(wv.menu.item_table[1].text:find("Recommended", 1, true), "the recommended book is the first entry of a city page")
+print("ok   recommended entry:", wv.menu.item_table[1].text, wv.menu.item_table[1].mandatory)
 shot("2-page")
 
 local sub, go_next, region, other = Download.candidates(page, "en")

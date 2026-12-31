@@ -191,6 +191,16 @@ has(Api.members_url("en", "Małopolskie"), "cmtitle=Category%3AMa", "members_url
 has(Api.page_url("de", "Frankfurt am Main"), "https://de.wikivoyage.org/w/api.php?", "page_url host")
 has(Api.page_url("de", "Frankfurt am Main"), "page=Frankfurt%20am%20Main", "page_url title encoding")
 
+-- children by hierarchy (districts that are no subpages)
+local kids = Api.parse_children({ query = { pages = {
+    ["1"] = { title = "Vecrīga", pageprops = { ["geocrumb-is-in"] = "999" } },
+    ["2"] = { title = "Riga Centrs", pageprops = { ["geocrumb-is-in"] = 999 } },
+    ["3"] = { title = "Jūrmala", pageprops = { ["geocrumb-is-in"] = "5" } },
+    ["4"] = { title = "Latvia" },
+} } }, 999)
+eq(tostring(kids["Vecrīga"]) .. tostring(kids["Riga Centrs"]) .. tostring(kids["Jūrmala"]) .. tostring(kids["Latvia"]), "truetruenilnil", "parse_children keeps only the articles filed under the page")
+has(Api.children_url("en", { "A b", "C" }), "titles=A%20b%7CC", "children_url joins the titles")
+
 -- bundle + epub
 local function mkpage(ttl, html, extra)
     local p = { title = ttl, pageid = 1, revid = 2, html = html, sections = {}, articles = { Hesse = true, Frankfurt = true, ["Frankfurt/Altstadt"] = true }, redirects = {} }
