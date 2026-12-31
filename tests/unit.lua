@@ -201,6 +201,22 @@ local kids = Api.parse_children({ query = { pages = {
 eq(tostring(kids["Vecrīga"]) .. tostring(kids["Riga Centrs"]) .. tostring(kids["Jūrmala"]) .. tostring(kids["Latvia"]), "truetruenilnil", "parse_children keeps only the articles filed under the page")
 has(Api.children_url("en", { "A b", "C" }), "titles=A%20b%7CC", "children_url joins the titles")
 
+-- travel topics among the linked articles
+local topics = Api.parse_topics({ query = { pages = {
+    ["1"] = { title = "Pickpockets", categories = { { title = "Category:Topic articles" } } },
+    ["2"] = { title = "Berlin" },
+    ["3"] = { title = "Cold War Europe", categories = { { title = "Category:Topic articles" } } },
+} } })
+eq(tostring(topics["Pickpockets"]) .. tostring(topics["Cold War Europe"]) .. tostring(topics["Berlin"]), "truetruenil", "parse_topics keeps the topic articles")
+has(Api.topics_url("en", { "A" }), "clcategories=Category%3ATopic%20articles%7CCategory%3AItinerary%20articles", "topics_url filters by category")
+
+-- ancestors (region, country) and the end of the walk at a continent
+local anc = Api.parse_ancestor({ query = { pages = { ["7"] = { title = "Lesser Poland", pageprops = { ["geocrumb-is-in"] = "99" } } } } })
+eq(anc.title .. anc.parent_id .. tostring(anc.continent), "Lesser Poland99false", "parse_ancestor reads title and parent")
+eq(tostring(Api.parse_ancestor({ query = { pages = { ["8"] = { title = "Poland", categories = { { title = "Category:Country articles" } } } } } }).country), "true", "a country is recognised")
+eq(Api.parse_ancestor({ query = { pages = { ["9"] = { title = "Europe", categories = { { title = "Category:Continent articles" } } } } } }).continent, true, "a continent is recognised")
+has(Api.ancestor_url("en", 7), "pageids=7", "ancestor_url asks for the page id")
+
 -- bundle + epub
 local function mkpage(ttl, html, extra)
     local p = { title = ttl, pageid = 1, revid = 2, html = html, sections = {}, articles = { Hesse = true, Frankfurt = true, ["Frankfurt/Altstadt"] = true }, redirects = {} }
@@ -232,10 +248,9 @@ for _, name in ipairs({ "META-INF/container.xml", "OEBPS/content.opf", "OEBPS/to
 end
 has(by_path["OEBPS/content.opf"], '<itemref idref="page002"/>', "opf spine")
 has(by_path["OEBPS/content.opf"], 'href="images/img00001.jpg" media-type="image/jpeg"', "opf image")
-has(by_path["OEBPS/toc.ncx"], '<content src="p001.html#Understand"/>', "ncx section anchor")
-lacks(by_path["OEBPS/toc.ncx"], "#Districts", "ncx skips subsections")
-lacks(by_path["OEBPS/toc.ncx"], "#Deep", "ncx skips deep sections")
--- flat TOC: the index and every page are top-level entries, sections below the pages
+lacks(by_path["OEBPS/toc.ncx"], "#Understand", "ncx has no section entries (the page is the lowest level)")
+lacks(by_path["OEBPS/toc.ncx"], "Understand", "ncx does not list the sections' names")
+-- flat TOC: the index and every page are top-level entries
 local depth, top = 0, 0
 for tag in by_path["OEBPS/toc.ncx"]:gmatch("</?navPoint") do
     if tag == "<navPoint" then
@@ -246,7 +261,7 @@ for tag in by_path["OEBPS/toc.ncx"]:gmatch("</?navPoint") do
     end
 end
 eq(top, 4, "ncx top level = index + 2 pages + credits")
-has(by_path["OEBPS/toc.ncx"], 'name="dtb:depth" content="2"', "ncx depth: pages and their main sections only")
+has(by_path["OEBPS/toc.ncx"], 'name="dtb:depth" content="1"', "ncx depth: pages only")
 has(by_path["OEBPS/toc.ncx"], "<text>Pages in this book</text>", "ncx index entry")
 lacks(by_path["OEBPS/content.opf"], 'name="cover"', "no cover without cover bytes")
 lacks(by_path["OEBPS/content.opf"], "calibre:series", "no series unless given")

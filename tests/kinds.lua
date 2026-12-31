@@ -20,16 +20,38 @@ for _, title in ipairs({ "Kraków", "New York City", "Małopolskie", "Poland", "
     if not ok then failed = failed + 1 end
     print(string.format("%s %-18s kind=%s (expected %s)", ok and "ok  " or "FAIL", title, tostring(kind), expected[title]))
 end
+local function eq(actual, expected, name)
+    local ok = actual == expected
+    if not ok then failed = failed + 1 end
+    print(string.format("%s %s%s", ok and "ok  " or "FAIL", name, ok and "" or (": got " .. tostring(actual))))
+end
+local cand_page = { title = "Kraków", html = "", articles = {}, ancestors = { "Lesser Poland", "Poland" },
+    region = { title = "Lesser Poland", members = { "Kraków", "Tarnów" } } }
+local _, _, cand_region, _, _, _, cand_parents = Download.candidates(cand_page, "en")
+eq(table.concat(cand_region, ","), "Tarnów", "the region's members do not include the page or the region itself")
+eq(table.concat(cand_parents, ","), "Lesser Poland,Poland", "the parent pages come nearest first")
+
+-- the travel topics linked from Kraków
+local krakow = assert(Download.fetch_page("en", "Kraków", true))
+local _, _, _, _, _, topics, parents = Download.candidates(krakow, "en")
+local parents_ok = parents[1] and table.concat(parents, ","):find("Poland", 1, true) and not table.concat(parents, ","):find("Europe", 1, true)
+print(parents_ok and "ok   " or "FAIL", "Kraków parents: " .. table.concat(parents, ", "))
+if not parents_ok then failed = failed + 1 end
+local topic_set = {}
+for _, t in ipairs(topics) do topic_set[t] = true end
+local topics_ok = topic_set["Pickpockets"] and topic_set["Common scams"] and not topic_set["Berlin"]
+print(topics_ok and "ok   " or "FAIL", "Kraków links travel topics: " .. table.concat(topics, ", "))
+if not topics_ok then failed = failed + 1 end
 -- the recommended groups per kind
-local groups = { { kind = "parts" }, { kind = "around" }, { kind = "region" }, { kind = "related" } }
+local groups = { { kind = "parts" }, { kind = "around" }, { kind = "region" }, { kind = "parents" }, { kind = "topics" }, { kind = "related" } }
 local function kinds_of(kind)
     local names = {}
     for _, g in ipairs(Download.recommended_groups(kind, groups)) do names[#names + 1] = g.kind end
     return table.concat(names, ",")
 end
-assert(kinds_of("city") == "parts,around,region", "city")
-assert(kinds_of(nil) == "parts,around,region", "unknown is treated like a city")
-assert(kinds_of("region") == "parts" and kinds_of("country") == "parts", "region and country")
-assert(kinds_of("continent") == "" and kinds_of("topic") == "" and kinds_of("district") == "", "page alone")
+assert(kinds_of("city") == "parts,around,region,parents,topics", "city")
+assert(kinds_of(nil) == "parts,around,region,parents,topics", "unknown is treated like a city")
+assert(kinds_of("region") == "parts,parents,topics" and kinds_of("country") == "parts,topics", "region and country")
+assert(kinds_of("continent") == "topics" and kinds_of("district") == "parents,topics" and kinds_of("topic") == "", "continent, district, topic")
 print(failed == 0 and "done" or "FAILED")
 os.exit(failed == 0 and 0 or 1)

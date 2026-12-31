@@ -80,6 +80,25 @@ function Net.fetch_region(lang, parent_id)
     return { title = title, members = members }
 end
 
+-- Titles of the pages above this one in the guide hierarchy, nearest first (region, country), starting at its parent id;
+-- the walk ends at the country (the super-regions above it, "Central Europe", and continents are too big to be background
+-- for a trip).
+function Net.fetch_ancestors(lang, parent_id)
+    local list, seen = {}, {}
+    local id = parent_id
+    for _ = 1, 4 do
+        if not id or seen[id] then break end
+        seen[id] = true
+        local t = get_json(Api.ancestor_url(lang, id))
+        local a = t and Api.parse_ancestor(t)
+        if not a or a.continent then break end
+        list[#list + 1] = a.title
+        if a.country then break end
+        id = a.parent_id
+    end
+    return list
+end
+
 -- Bytes of the lead image of a page (for the cover) or nil.
 function Net.fetch_lead_image(lang, title)
     local t = get_json(Api.lead_url(lang, title, 800))
@@ -105,6 +124,26 @@ function Net.fetch_children(lang, page)
     local list = {}
     for _, title in ipairs(linked) do
         if children[title] then list[#list + 1] = title end
+    end
+    return list
+end
+
+-- Titles (in the order of the page) of the linked articles that are travel topics or itineraries.
+function Net.fetch_topics(lang, page)
+    local Html = require("wvhtml")
+    local linked = Html.linked_titles(page.html, page.articles, page.title)
+    local topics = {}
+    for first = 1, #linked, 50 do
+        local batch = {}
+        for i = first, math.min(first + 49, #linked) do batch[#batch + 1] = linked[i] end
+        local t = get_json(Api.topics_url(lang, batch))
+        if t then
+            for title in pairs(Api.parse_topics(t)) do topics[title] = true end
+        end
+    end
+    local list = {}
+    for _, title in ipairs(linked) do
+        if topics[title] then list[#list + 1] = title end
     end
     return list
 end

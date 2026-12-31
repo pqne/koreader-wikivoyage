@@ -226,11 +226,6 @@ function Epub.build(bundle, opts)
             current_group = nil
         end
         nav[#nav + 1] = { level = base, label = page.title, src = page.file }
-        for _, s in ipairs(page.sections or {}) do
-            if s.level <= 1 then
-                nav[#nav + 1] = { level = base + 1, label = s.line, src = page.file .. "#" .. s.anchor }
-            end
-        end
         local body = string.format('<h1 class="wvtitle">%s</h1>\n%s', Html.escape(page.title), page.body)
         add("OEBPS/" .. page.file, xhtml(bundle.lang, page.title, body))
     end

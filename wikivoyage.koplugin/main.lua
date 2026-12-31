@@ -470,7 +470,7 @@ local function first_groups(groups, n)
 end
 
 function Wikivoyage:viewPage(page)
-    local sub, go_next, region, other, region_title = Download.candidates(page, self.lang)
+    local sub, go_next, region, other, region_title, topics, parents = Download.candidates(page, self.lang)
     local groups = {}
     local function add_group(label, desc, titles, on_cover, kind)
         if #titles > 0 then groups[#groups + 1] = { label = label, desc = desc, on_cover = on_cover, kind = kind, titles = titles } end
@@ -478,6 +478,8 @@ function Wikivoyage:viewPage(page)
     add_group(T(_("Parts of %1"), page.title), _("districts and parts"), sub, nil, "parts")
     add_group(T(_("Around %1"), page.title), _("nearby destinations"), go_next, nil, "around")
     add_group(T(_("More from %1"), region_title or ""), T(_("more from %1"), region_title or ""), region, nil, "region")
+    add_group(_("Parent regions"), _("parent regions"), parents, nil, "parents")
+    add_group(_("Travel topics"), _("travel topics"), topics, false, "topics")
     add_group(_("Related pages"), _("related pages"), other, false, "related")
     local all = flatten(groups)
 

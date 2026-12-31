@@ -39,6 +39,35 @@ function Api.parent_url(lang, pageid)
     })
 end
 
+-- Title, parent id and whether it is a continent or a country, for the page with this id (to walk up the guide hierarchy).
+function Api.ancestor_url(lang, pageid)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "pageids", tostring(pageid) },
+        { "prop", "pageprops|categories" },
+        { "ppprop", "geocrumb-is-in" },
+        { "clcategories", "Category:Continent articles|Category:Country articles" },
+    })
+end
+
+function Api.parse_ancestor(t)
+    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
+    if type(pages) ~= "table" then return nil end
+    for _, p in pairs(pages) do
+        if type(p) == "table" and type(p.title) == "string" then
+            local up = type(p.pageprops) == "table" and tonumber(p.pageprops["geocrumb-is-in"]) or nil
+            local a = { title = Html.normalize_title(p.title), parent_id = up, continent = false, country = false }
+            for _i, c in ipairs(type(p.categories) == "table" and p.categories or {}) do
+                local name = type(c) == "table" and type(c.title) == "string" and c.title:lower() or ""
+                if name:find("continent articles", 1, true) then a.continent = true end
+                if name:find("country articles", 1, true) then a.country = true end
+            end
+            return a
+        end
+    end
+end
+
 -- Articles filed directly under the category named like the parent region.
 function Api.members_url(lang, category_title)
     return Api.build_url(lang, {
@@ -116,6 +145,32 @@ function Api.parse_children(t, parent_id)
             if tonumber(p.pageprops["geocrumb-is-in"]) == tonumber(parent_id) then
                 set[Html.normalize_title(p.title)] = true
             end
+        end
+    end
+    return set
+end
+
+-- Which of these articles are travel topics or itineraries (English Wikivoyage categories; other languages name them
+-- differently and simply return nothing)?
+function Api.topics_url(lang, titles)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "prop", "categories" },
+        { "clcategories", "Category:Topic articles|Category:Itinerary articles" },
+        { "cllimit", "500" },
+        { "titles", table.concat(titles, "|") },
+    })
+end
+
+-- Titles from the response that have at least one of the requested categories, as a set.
+function Api.parse_topics(t)
+    local set = {}
+    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
+    if type(pages) ~= "table" then return set end
+    for _, p in pairs(pages) do
+        if type(p) == "table" and type(p.title) == "string" and type(p.categories) == "table" and #p.categories > 0 then
+            set[Html.normalize_title(p.title)] = true
         end
     end
     return set

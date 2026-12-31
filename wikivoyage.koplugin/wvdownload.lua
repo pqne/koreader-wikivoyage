@@ -44,13 +44,14 @@ function Download.kind(page)
 end
 
 -- Which groups make the "recommended" (most complete useful) book for a kind of page: a city with everything around it,
--- a region with its cities, a country with its regions; a continent, district or topic on its own.
+-- a region with its cities, a country with its regions; the parent regions (not continents) of a city, region or district;
+-- the travel topics linked from any page; a topic on its own.
 local RECOMMENDED = {
-    city = { parts = true, around = true, region = true },
-    region = { parts = true },
-    country = { parts = true },
-    continent = {},
-    district = {},
+    city = { parts = true, around = true, region = true, parents = true, topics = true },
+    region = { parts = true, parents = true, topics = true },
+    country = { parts = true, topics = true },
+    continent = { topics = true },
+    district = { parents = true, topics = true },
     topic = {},
 }
 
@@ -98,18 +99,34 @@ function Download.candidates(page, lang)
     local region_title
     if page.region then
         region_title = page.region.title
-        taken[region_title] = true
         for _, title in ipairs(page.region.members) do
-            if not taken[title] and title:sub(1, #prefix) ~= prefix then
+            if not taken[title] and title ~= region_title and title:sub(1, #prefix) ~= prefix then
                 region[#region + 1] = title
                 taken[title] = true
             end
         end
     end
+    -- travel topics linked from the page (Pickpockets, Common scams, ...): background the editors chose for this place
+    local topic_set, topics = {}, {}
+    for _, title in ipairs(page.topics or {}) do topic_set[title] = true end
+    for _, title in ipairs(linked) do
+        if topic_set[title] and not taken[title] then
+            topics[#topics + 1] = title
+            taken[title] = true
+        end
+    end
+    -- the pages above this one (region, country): their overview is background for the whole trip
+    local parents = {}
+    for _, title in ipairs(page.ancestors or {}) do
+        if not taken[title] then
+            parents[#parents + 1] = title
+            taken[title] = true
+        end
+    end
     for _, title in ipairs(linked) do
         if not taken[title] then other[#other + 1] = title end
     end
-    return sub, next_, region, other, region_title
+    return sub, next_, region, other, region_title, topics, parents
 end
 
 -- Fetches one page in a cancellable subprocess. Returns page | nil, error | nil (cancelled).
@@ -120,7 +137,11 @@ function Download.fetch_page(lang, title, with_region, trap)
         if page then
             if with_region then
                 page.children = Net.fetch_children(lang, page)
-                if page.parent_id then page.region = Net.fetch_region(lang, page.parent_id) end
+                page.topics = Net.fetch_topics(lang, page)
+                if page.parent_id then
+                    page.region = Net.fetch_region(lang, page.parent_id)
+                    page.ancestors = Net.fetch_ancestors(lang, page.parent_id)
+                end
             end
             return true, page
         end

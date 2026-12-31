@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+- Travel topics linked from a page (Pickpockets, Common scams, UNESCO World Heritage List, ...) form their own group, kept off the cover.
+- The recommended book now includes the topics for every kind of page except a topic, and the parent pages (region, then country; not super-regions or continents) for a city, region or district. Kraków: 50 pages.
+- The table of contents lists pages only (under their group), not the sections of each page.
+
 ## 0.6.0
 - Districts that are not subpages are found through the guide hierarchy (Riga: Vecrīga, Riga Centrs, ...).
 - The parts of the parts (Manhattan's districts under New York City) are offered once, with Skip / Add within the limit / Add all.
