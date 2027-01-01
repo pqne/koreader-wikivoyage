@@ -99,12 +99,22 @@ function Net.fetch_ancestors(lang, parent_id)
     return list
 end
 
--- Bytes of the lead image of a page (for the cover) or nil.
-function Net.fetch_lead_image(lang, title)
+-- Bytes of a photo of the page for the cover, or nil: the page image if it is a photo (not a map), else the first photo
+-- of the page (html is the page's own text).
+function Net.fetch_lead_image(lang, title, html)
+    local Html = require("wvhtml")
     local t = get_json(Api.lead_url(lang, title, 800))
     local url = t and Api.parse_lead(t)
-    if not url then return nil end
-    return Net.fetch_image(url)
+    if url and Html.is_photo_name(url) then
+        local data = Net.fetch_image(url)
+        if data then return data end
+    end
+    local candidates = html and Html.photo_candidates(html, lang) or {}
+    for i = 1, math.min(3, #candidates) do
+        local data = Net.fetch_image(Html.thumb_url(candidates[i].url, 960))
+        if data then return data end
+    end
+    return nil
 end
 
 -- Titles (in the order of the page) of the linked articles that are filed under this page in the guide hierarchy.
@@ -112,20 +122,21 @@ function Net.fetch_children(lang, page)
     local Html = require("wvhtml")
     if not page.pageid then return nil end
     local linked = Html.linked_titles(page.html, page.articles, page.title)
-    local children = {}
+    local children, redirects = {}, {}
     for first = 1, #linked, 50 do
         local batch = {}
         for i = first, math.min(first + 49, #linked) do batch[#batch + 1] = linked[i] end
         local t = get_json(Api.children_url(lang, batch))
         if t then
             for title in pairs(Api.parse_children(t, page.pageid)) do children[title] = true end
+            for from, to in pairs(Api.parse_redirects(t)) do redirects[from] = to end
         end
     end
     local list = {}
     for _, title in ipairs(linked) do
-        if children[title] then list[#list + 1] = title end
+        if children[title] or children[redirects[title] or title] then list[#list + 1] = title end
     end
-    return list
+    return list, redirects
 end
 
 -- Travel topics and itineraries among the linked articles, in the order of the page: practical advice ("tips") and

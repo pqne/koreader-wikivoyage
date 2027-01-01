@@ -31,6 +31,33 @@ local _, _, cand_region, _, _, _, cand_parents = Download.candidates(cand_page, 
 eq(table.concat(cand_region, ","), "Tarnów", "the region's members do not include the page or the region itself")
 eq(table.concat(cand_parents, ","), "Lesser Poland,Poland", "the parent pages come nearest first")
 
+-- two titles that lead to one page are offered once (Kraków links "Auschwitz", the region lists "Auschwitz-Birkenau")
+do
+    local fake = {
+        title = "Kraków",
+        html = '<h2 id="Go_next">Go next</h2><p><a href="/wiki/Auschwitz">Auschwitz</a>, <a href="/wiki/Wieliczka">Wieliczka</a></p>'
+            .. '<h2 id="Eat">Eat</h2><p><a href="/wiki/Krakow">again</a></p>',
+        articles = { Auschwitz = true, Wieliczka = true, Krakow = true },
+        redirects_to = { Auschwitz = "Auschwitz-Birkenau", Krakow = "Kraków" },
+        region = { title = "Lesser Poland", members = { "Auschwitz-Birkenau", "Tarnów", "Wieliczka" } },
+    }
+    local _, fake_next, fake_region, fake_other = Download.candidates(fake, "en")
+    eq(table.concat(fake_next, ","), "Auschwitz,Wieliczka", "go next keeps the redirect title that the page links")
+    eq(table.concat(fake_region, ","), "Tarnów", "the region does not offer the same pages again")
+    eq(#fake_other, 0, "a link that leads back to the page itself is not offered")
+end
+-- the name of the group of the parts, by kind
+local function label_is(kind, title, parts, expected)
+    local label = Download.parts_group(kind, title, parts)
+    eq(label, expected, "parts of a " .. tostring(kind) .. " are called " .. expected)
+end
+label_is("city", "Kraków", {}, "Districts")
+label_is("region", "Małopolskie", {}, "Places")
+label_is("country", "Poland", {}, "Regions")
+label_is("continent", "Europe", {}, "Countries")
+label_is(nil, "Berlin", { "Berlin/Mitte" }, "Districts")
+label_is(nil, "Hessen", { "Frankfurt" }, "Parts of Hessen")
+label_is("district", "Kraków/Old Town", {}, "Parts of Kraków/Old Town")
 -- the travel topics linked from Kraków
 local krakow = assert(Download.fetch_page("en", "Kraków", true))
 local _, _, _, _, _, topics, parents, reading = Download.candidates(krakow, "en")

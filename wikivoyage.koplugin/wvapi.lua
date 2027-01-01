@@ -131,8 +131,33 @@ function Api.children_url(lang, titles)
         { "format", "json" },
         { "prop", "pageprops" },
         { "ppprop", "geocrumb-is-in" },
+        { "redirects", "1" },
         { "titles", table.concat(titles, "|") },
     })
+end
+
+-- { [title as asked] = title it leads to } for the titles of the response that are redirects (the page "Auschwitz" is
+-- "Auschwitz-Birkenau"): two titles of one book that lead to the same page would be one page.
+function Api.parse_redirects(t)
+    local map = {}
+    local q = type(t) == "table" and type(t.query) == "table" and t.query or {}
+    local step = {}
+    for _, list in ipairs({ type(q.normalized) == "table" and q.normalized or {}, type(q.redirects) == "table" and q.redirects or {} }) do
+        for _i, r in ipairs(list) do
+            if type(r) == "table" and type(r.from) == "string" and type(r.to) == "string" then
+                step[#step + 1] = { Html.normalize_title(r.from), Html.normalize_title(r.to) }
+            end
+        end
+    end
+    for _, e in ipairs(step) do map[e[1]] = e[2] end
+    -- follow a title through normalisation and redirect
+    local resolved = {}
+    for from in pairs(map) do
+        local to, guard = map[from], 0
+        while map[to] and guard < 5 do to, guard = map[to], guard + 1 end
+        if to ~= from then resolved[from] = to end
+    end
+    return resolved
 end
 
 -- Titles from the response whose parent is parent_id, as a set.

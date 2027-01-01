@@ -14,10 +14,10 @@ local photo = f and f:read("*a")
 if f then f:close() end
 
 local samples = {
-    { name = "krakow", title = "Kraków", lines = { "Parts of Kraków", "Around Kraków", "More from Małopolskie" }, footer = "Wikivoyage" },
-    { name = "three", title = "Kraków", lines = { "Parts of Kraków", "Around Kraków", "More from Małopolskie" }, footer = "Wikivoyage" },
+    { name = "krakow", title = "Kraków", lines = { "Parts of Kraków", "Around Kraków", "More in Małopolskie" }, footer = "Wikivoyage" },
+    { name = "three", title = "Kraków", lines = { "Parts of Kraków", "Around Kraków", "More in Małopolskie" }, footer = "Wikivoyage" },
     { name = "single", title = "Kraków/Old Town", lines = {}, footer = "Wikivoyage" },
-    { name = "long", title = "Bosnia and Herzegovina: Sarajevo and the surrounding mountains", lines = { "Parts of Sarajevo", "Around Sarajevo", "More from Federation of Bosnia and Herzegovina" }, footer = "Wikivoyage · DE" },
+    { name = "long", title = "Bosnia and Herzegovina: Sarajevo and the surrounding mountains", lines = { "Parts of Sarajevo", "Around Sarajevo", "More in Federation of Bosnia and Herzegovina" }, footer = "Wikivoyage · DE" },
 }
 -- classic 2:3 (no ratio) and the shapes of real e-ink screens: 3:4 (0.75), 0.74 (1072x1448) and 9:16 clamped to 0.62..0.78
 local shapes = { { "classic", nil }, { "r075", 0.75 }, { "r062", 0.5625 } }

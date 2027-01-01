@@ -382,6 +382,48 @@ function Html.mark_external(html)
     end))
 end
 
+-- Words in a file name that mark a map, a plan, a flag, a logo or a banner: not a photo for the cover.
+local NOT_PHOTO_WORDS = {}
+for word in ([[map maps karte kaart mapa carte mappa plan plano plattegrond locator location district districts diagram
+    route routes network scheme schema flag coat arms logo icon banner]]):gmatch("%a+") do NOT_PHOTO_WORDS[word] = true end
+
+-- Is this file name (or an image URL) a photo (JPEG, and not named like a map)?
+function Html.is_photo_name(name_or_url)
+    local name = name_or_url:gsub("%?.*$", "")
+    name = name:match("/thumb/%x/%x%x/([^/]+)/") or name:match("([^/]+)$") or name
+    name = Html.decode_entities(name)
+    local ext = name:match("%.(%a+)$")
+    if not ext or (ext:lower() ~= "jpg" and ext:lower() ~= "jpeg") then return false end
+    for word in name:lower():gmatch("%a+") do
+        if NOT_PHOTO_WORDS[word] then return false end
+    end
+    return true
+end
+
+-- The photos of a page in document order, as { { url =, width =, height = }, ... } (width/height of the thumbnail as the
+-- page shows it): JPEG images not named like maps, not tiny and not banner shaped. For the cover.
+function Html.photo_candidates(html, lang)
+    local base = string.format("https://%s.wikivoyage.org", lang)
+    local list = {}
+    for tag in html:gmatch("<img%s[^>]*>") do
+        local src = tag:match('%ssrc="([^"]*)"')
+        local width = tonumber(tag:match('%swidth="(%d+)"'))
+        local height = tonumber(tag:match('%sheight="(%d+)"'))
+        if src and width and height and width >= 150 and height >= 100 and width / height < 2.5 and Html.is_photo_name(src) then
+            src = Html.decode_entities(src)
+            if src:sub(1, 2) == "//" then src = "https:" .. src elseif src:sub(1, 1) == "/" then src = base .. src end
+            list[#list + 1] = { url = src, width = width, height = height }
+        end
+    end
+    return list
+end
+
+-- The same thumbnail in another width (Wikimedia only serves its standard widths: 250, 330, 500, 960, 1280, ...).
+function Html.thumb_url(url, width)
+    if not url:find("/thumb/", 1, true) then return url end
+    return (url:gsub("/%d+px%-", "/" .. width .. "px-", 1))
+end
+
 Html.PHOTO_WIDTH = 500
 Html.MAX_PHOTO_HEIGHT = 1.1 -- of the text width (a page of text is about 1.3 to 1.4 times as high as wide): leaves room for the caption
 

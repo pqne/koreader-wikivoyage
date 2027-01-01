@@ -1,0 +1,436 @@
+# Translation of the Wikivoyage plugin for KOReader into German.
+# Same license as the plugin (AGPL-3.0).
+msgid ""
+msgstr ""
+"Project-Id-Version: wikivoyage.koplugin\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: de\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Wikivoyage: something went wrong.\n%1"
+msgstr "Wikivoyage: Etwas ist schiefgelaufen.\n%1"
+
+msgid "Open in Wikivoyage"
+msgstr "In Wikivoyage öffnen"
+
+msgid "Wikivoyage %1 page:\n%2"
+msgstr "Wikivoyage-Seite (%1):\n%2"
+
+msgid "no limit"
+msgstr "keine Begrenzung"
+
+msgid "Search Wikivoyage…"
+msgstr "Wikivoyage durchsuchen…"
+
+msgid "Browse by continent"
+msgstr "Nach Kontinent durchsuchen"
+
+msgid "Language: %1"
+msgstr "Sprache: %1"
+
+msgid "Include photos: %1"
+msgstr "Fotos einbeziehen: %1"
+
+msgid "yes"
+msgstr "ja"
+
+msgid "no"
+msgstr "nein"
+
+msgid "Photos per page: %1"
+msgstr "Fotos pro Seite: %1"
+
+msgid "Photos per book: %1"
+msgstr "Fotos pro Buch: %1"
+
+msgid "Pages per download: %1"
+msgstr "Seiten pro Download: %1"
+
+msgid "Cover shape: %1"
+msgstr "Titelbild-Format: %1"
+
+msgid "fits this screen"
+msgstr "passend zum Bildschirm"
+
+msgid "classic (2:3)"
+msgstr "klassisch (2:3)"
+
+msgid "Save folder: %1"
+msgstr "Speicherordner: %1"
+
+msgid "Show saved guides"
+msgstr "Gespeicherte Reiseführer anzeigen"
+
+msgid "Guides are saved as EPUB in %1"
+msgstr "Reiseführer werden als EPUB in %1 gespeichert"
+
+msgid "Other language code…"
+msgstr "Anderer Sprachcode…"
+
+msgid "Wikivoyage language code (e.g. sv, ru, zh)"
+msgstr "Wikivoyage-Sprachcode (z. B. sv, ru, zh)"
+
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgid "Wikivoyage language"
+msgstr "Sprache von Wikivoyage"
+
+msgid "Search Wikivoyage (%1)"
+msgstr "Wikivoyage durchsuchen (%1)"
+
+msgid "Search"
+msgstr "Suchen"
+
+msgid "Searching for “%1”…"
+msgstr "Suche nach „%1“…"
+
+msgid "Search failed:\n%1"
+msgstr "Suche fehlgeschlagen:\n%1"
+
+msgid "No results for “%1”."
+msgstr "Keine Ergebnisse für „%1“."
+
+msgid "Results: %1"
+msgstr "Ergebnisse: %1"
+
+msgid "Hold an entry for a preview"
+msgstr "Eintrag gedrückt halten für eine Vorschau"
+
+msgid "Loading %1…"
+msgstr "Lade %1…"
+
+msgid "Could not load “%1”:\n%2"
+msgstr "„%1“ konnte nicht geladen werden:\n%2"
+
+msgid "Go next"
+msgstr "Ausflüge"
+
+msgid "places to go next"
+msgstr "Ausflugsziele"
+
+msgid "More in %1"
+msgstr "Mehr in %1"
+
+msgid "other places in %1"
+msgstr "weitere Orte in %1"
+
+msgid "Parent regions"
+msgstr "Übergeordnete Regionen"
+
+msgid "parent regions"
+msgstr "übergeordnete Regionen"
+
+msgid "Travel topics"
+msgstr "Reisethemen"
+
+msgid "travel topics"
+msgstr "Reisethemen"
+
+msgid "Further reading"
+msgstr "Weiterführende Texte"
+
+msgid "further reading"
+msgstr "weiterführende Texte"
+
+msgid "Related pages"
+msgstr "Verwandte Seiten"
+
+msgid "related pages"
+msgstr "verwandte Seiten"
+
+msgid "Recommended for a city"
+msgstr "Empfohlen für eine Stadt"
+
+msgid "Recommended for a region"
+msgstr "Empfohlen für eine Region"
+
+msgid "Recommended for a country"
+msgstr "Empfohlen für ein Land"
+
+msgid "Recommended: everything around this place"
+msgstr "Empfohlen: alles rund um diesen Ort"
+
+msgid "%1 page"
+msgid_plural "%1 pages"
+msgstr[0] "%1 Seite"
+msgstr[1] "%1 Seiten"
+
+msgid "Save page + its %1 parts (%2 pages)"
+msgstr "Seite + ihre %1 Teile speichern (%2 Seiten)"
+
+msgid "Save this page only"
+msgstr "Nur diese Seite speichern"
+
+msgid "Save this page as EPUB"
+msgstr "Diese Seite als EPUB speichern"
+
+msgid "… + %1 “Go next” destinations (%2 pages)"
+msgstr "… + %1 Ziele aus „Ausflüge“ (%2 Seiten)"
+
+msgid "… + %1 more in “%2” (%3 pages)"
+msgstr "… + %1 weitere Orte in „%2“ (%3 Seiten)"
+
+msgid "Choose which linked pages to save…"
+msgstr "Verlinkte Seiten zum Speichern auswählen…"
+
+msgid "%1 related pages below. Tap one to open it."
+msgstr "%1 verwandte Seiten unten. Zum Öffnen antippen."
+
+msgid "No linked pages"
+msgstr "Keine verlinkten Seiten"
+
+msgid "Save page + %1 selected pages"
+msgstr "Seite + %1 ausgewählte Seiten speichern"
+
+msgid "Select none"
+msgstr "Keine auswählen"
+
+msgid "Select all"
+msgstr "Alle auswählen"
+
+msgid "Linked pages of %1"
+msgstr "Verlinkte Seiten von %1"
+
+msgid "Tap a page to select or deselect it"
+msgstr "Seite antippen, um sie aus- oder abzuwählen"
+
+msgid "This selection has %1 pages, but your limit is %2 pages per download.\n\nDownload all %1 pages? The limit can be changed on the Wikivoyage start screen."
+msgstr "Diese Auswahl umfasst %1 Seiten, dein Limit liegt aber bei %2 Seiten pro Download.\n\nAlle %1 Seiten herunterladen? Das Limit lässt sich auf dem Wikivoyage-Startbildschirm ändern."
+
+msgid "Only %1"
+msgstr "Nur %1"
+
+msgid "All %1"
+msgstr "Alle %1"
+
+msgid "Download “%1” and %2 more pages into one EPUB?"
+msgstr "„%1“ und %2 weitere Seiten in einem EPUB herunterladen?"
+
+msgid "Download"
+msgstr "Herunterladen"
+
+msgid "Downloading %1"
+msgstr "Lade %1 herunter"
+
+msgid "Could not create the EPUB:\n%1"
+msgstr "Das EPUB konnte nicht erstellt werden:\n%1"
+
+msgid "Download canceled."
+msgstr "Download abgebrochen."
+
+msgid "Saved “%1” with %2."
+msgstr "„%1“ mit %2 gespeichert."
+
+msgid "%1 page of the parts' own parts included."
+msgid_plural "%1 pages of the parts' own parts included."
+msgstr[0] "%1 Seite aus den Teilen der Teile enthalten."
+msgstr[1] "%1 Seiten aus den Teilen der Teile enthalten."
+
+msgid "Not downloaded (%1): %2"
+msgstr "Nicht heruntergeladen (%1): %2"
+
+msgid "%1 photo could not be downloaded."
+msgid_plural "%1 photos could not be downloaded."
+msgstr[0] "%1 Foto konnte nicht heruntergeladen werden."
+msgstr[1] "%1 Fotos konnten nicht heruntergeladen werden."
+
+msgid "%1 photo left out because of your photo limit."
+msgid_plural "%1 photos left out because of your photo limit."
+msgstr[0] "%1 Foto wegen deines Foto-Limits ausgelassen."
+msgstr[1] "%1 Fotos wegen deines Foto-Limits ausgelassen."
+
+msgid "Reason: %1"
+msgstr "Grund: %1"
+
+msgid "Open it now?"
+msgstr "Jetzt öffnen?"
+
+msgid "Open"
+msgstr "Öffnen"
+
+msgid "Later"
+msgstr "Später"
+
+msgid "Retry now"
+msgstr "Jetzt wiederholen"
+
+msgid "Open anyway"
+msgstr "Trotzdem öffnen"
+
+msgid "Keep"
+msgstr "Behalten"
+
+msgid "Close"
+msgstr "Schließen"
+
+msgid "Delete"
+msgstr "Löschen"
+
+msgid "Districts"
+msgstr "Stadtteile"
+
+msgid "districts"
+msgstr "Stadtteile"
+
+msgid "Places"
+msgstr "Orte"
+
+msgid "places"
+msgstr "Orte"
+
+msgid "Regions"
+msgstr "Regionen"
+
+msgid "regions"
+msgstr "Regionen"
+
+msgid "Countries"
+msgstr "Länder"
+
+msgid "countries"
+msgstr "Länder"
+
+msgid "Parts of %1"
+msgstr "Teile von %1"
+
+msgid "districts and parts"
+msgstr "Stadtteile und Teile"
+
+msgid "Unknown error"
+msgstr "Unbekannter Fehler"
+
+msgid "English"
+msgstr "Englisch"
+
+msgid "German"
+msgstr "Deutsch"
+
+msgid "Spanish"
+msgstr "Spanisch"
+
+msgid "French"
+msgstr "Französisch"
+
+msgid "Italian"
+msgstr "Italienisch"
+
+msgid "Polish"
+msgstr "Polnisch"
+
+msgid "Portuguese"
+msgstr "Portugiesisch"
+
+msgid "Dutch"
+msgstr "Niederländisch"
+
+msgid "Swedish"
+msgstr "Schwedisch"
+
+msgid "Russian"
+msgstr "Russisch"
+
+msgid "%1 and %2"
+msgstr "%1 und %2"
+
+msgid "Page %1 / %2: %3"
+msgstr "Seite %1 / %2: %3"
+
+msgid "Looking for parts of %1…"
+msgstr "Suche Teile von %1…"
+
+msgid "The parts have %1 parts of their own (for example %2: %3, …).\n\nAdd them to the book?"
+msgstr "Die Teile haben selbst %1 Teile (z. B. %2: %3, …).\n\nZum Buch hinzufügen?"
+
+msgid "Skip"
+msgstr "Überspringen"
+
+msgid "Your limit of %1 pages leaves room for %2 of them."
+msgstr "Dein Limit von %1 Seiten lässt Platz für %2 davon."
+
+msgid "Add %1 (within the limit)"
+msgstr "%1 hinzufügen (innerhalb des Limits)"
+
+msgid "Add all %1"
+msgstr "Alle %1 hinzufügen"
+
+msgid "Add %1"
+msgstr "%1 hinzufügen"
+
+msgid "Processing pages…"
+msgstr "Seiten werden verarbeitet…"
+
+msgid "This book has %1 photos, but your limits (%2 per page, %3 per book) allow %4.\n\nDownload all %1 photos? The limits can be changed on the Wikivoyage start screen."
+msgstr "Dieses Buch hat %1 Fotos, deine Limits (%2 pro Seite, %3 pro Buch) erlauben aber %4.\n\nAlle %1 Fotos herunterladen? Die Limits lassen sich auf dem Wikivoyage-Startbildschirm ändern."
+
+msgid "Download interrupted.\nCreate the book without the remaining photos?"
+msgstr "Download unterbrochen.\nBuch ohne die restlichen Fotos erstellen?"
+
+msgid "Create"
+msgstr "Erstellen"
+
+msgid "Photo %1 / %2"
+msgstr "Foto %1 / %2"
+
+msgid "Creating cover…"
+msgstr "Titelbild wird erstellt…"
+
+msgid "Building EPUB…"
+msgstr "EPUB wird erstellt…"
+
+msgid "Wikivoyage Travel Guide for %1, including %2. Downloaded %3."
+msgstr "Wikivoyage-Reiseführer für %1, mit %2. Heruntergeladen am %3."
+
+msgid "Wikivoyage Travel Guide for %1. Downloaded %2."
+msgstr "Wikivoyage-Reiseführer für %1. Heruntergeladen am %2."
+
+msgid "How to read this book"
+msgstr "So liest du dieses Buch"
+
+msgid "This book is a copy of the %1 Wikivoyage page for %2 as it was on %3. It works without internet. Links:"
+msgid_plural "This book is a copy of the %1 Wikivoyage pages for %2 as they were on %3. It works without internet. Links:"
+msgstr[0] "Dieses Buch ist eine Kopie der Wikivoyage-Seite (%1) zu %2 vom %3. Es funktioniert ohne Internet. Links:"
+msgstr[1] "Dieses Buch ist eine Kopie der Wikivoyage-Seiten (%1) zu %2 vom %3. Es funktioniert ohne Internet. Links:"
+
+msgid "Underlined text: a page in this book. Tap it to jump there."
+msgstr "Unterstrichener Text: eine Seite in diesem Buch. Antippen, um dorthin zu springen."
+
+msgid "Dashed underline: a page on the internet. Needs an internet connection."
+msgstr "Gestrichelt unterstrichen: eine Seite im Internet. Benötigt eine Internetverbindung."
+
+msgid "About this book"
+msgstr "Über dieses Buch"
+
+msgid "This book was downloaded on %1 from the %2 Wikivoyage and assembled by the Wikivoyage plugin for KOReader%3. It contains %4 as they were when saved. Wikivoyage changes constantly, so check the online pages for current opening hours, prices and safety information."
+msgstr "Dieses Buch wurde am %1 aus Wikivoyage (%2) heruntergeladen und vom Wikivoyage-Plugin für KOReader%3 zusammengestellt. Es enthält %4 im Stand vom Speichern. Wikivoyage ändert sich ständig – prüfe aktuelle Öffnungszeiten, Preise und Sicherheitshinweise daher online."
+
+msgid "Sources and licenses"
+msgstr "Quellen und Lizenzen"
+
+msgid "The text of this book comes from Wikivoyage and was written by its contributors. It is available under the Creative Commons Attribution-ShareAlike license (CC BY-SA 4.0; older contributions 3.0). The pages were only reformatted for e-readers (layout, links, photos); the wording was not changed. If you pass this book on, keep this notice and share it under the same license."
+msgstr "Der Text dieses Buchs stammt von Wikivoyage und wurde von dessen Mitwirkenden geschrieben. Er steht unter der Lizenz Creative Commons Namensnennung – Weitergabe unter gleichen Bedingungen (CC BY-SA 4.0; ältere Beiträge 3.0). Die Seiten wurden nur für E-Reader umformatiert (Layout, Links, Fotos); der Wortlaut wurde nicht geändert. Wenn du dieses Buch weitergibst, behalte diesen Hinweis bei und gib es unter derselben Lizenz weiter."
+
+msgid "Authors"
+msgstr "Autoren"
+
+msgid "page history"
+msgstr "Versionsgeschichte"
+
+msgid "The authors of each page are listed in its page history:"
+msgstr "Die Autoren jeder Seite stehen in ihrer Versionsgeschichte:"
+
+msgid "Photos"
+msgstr "Fotos"
+
+msgid "Each photo has its own license (mostly CC BY-SA, CC BY or public domain); author and license are on its file page:"
+msgstr "Jedes Foto hat eine eigene Lizenz (meist CC BY-SA, CC BY oder gemeinfrei); Autor und Lizenz stehen auf der jeweiligen Dateiseite:"
+
+msgid "Made with the Wikivoyage plugin for KOReader (AGPL-3.0)."
+msgstr "Erstellt mit dem Wikivoyage-Plugin für KOReader (AGPL-3.0)."
+
+msgid "Done"
+msgstr "Fertig"
+
+msgid "Stopping…"
+msgstr "Wird beendet…"

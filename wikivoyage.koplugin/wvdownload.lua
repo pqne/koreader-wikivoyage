@@ -12,7 +12,7 @@ local UIManager = require("ui/uimanager")
 local logger = require("logger")
 local time = require("ui/time")
 local util = require("util")
-local _ = require("gettext")
+local _ = require("wvgettext")
 local T = require("ffi/util").template
 local N_ = _.ngettext
 
@@ -66,11 +66,34 @@ function Download.recommended_groups(kind, groups)
     return out
 end
 
--- Heading ids of the section that lists nearby destinations ("Go next"); the template names are per language.
+-- The name of the group of the parts of a page (on the cover) and its short description, by kind of page: a city has
+-- districts, a region places, a country regions, a continent countries. Other languages have no kind: subpages
+-- ("Berlin/Mitte") are districts, anything else is just "parts".
+function Download.parts_group(kind, title, parts)
+    if kind == nil then
+        local prefix = title .. "/"
+        for _i, part in ipairs(parts) do
+            if part:sub(1, #prefix) == prefix then kind = "city" break end
+        end
+    end
+    if kind == "city" then return _("Districts"), _("districts") end
+    if kind == "region" then return _("Places"), _("places") end
+    if kind == "country" then return _("Regions"), _("regions") end
+    if kind == "continent" then return _("Countries"), _("countries") end
+    return T(_("Parts of %1"), title), _("districts and parts")
+end
+
+-- Heading ids of the section that lists the next destinations ("Go next"); the heading is named differently per edition
+-- (checked on city pages of each edition; an edition may use more than one name).
 local GO_NEXT = {
     en = { Go_next = true },
     de = { ["Ausflüge"] = true },
-    es = { Siguiente_destino = true },
+    es = { Siguiente_destino = true, ["Próximo_destino"] = true, ["¿A_dónde_ir_luego?"] = true },
+    fr = { Aux_environs = true },
+    it = { Nei_dintorni = true },
+    pl = { W_okolicy = true, Gdzie_dalej = true, ["Najbliższe_okolice"] = true },
+    pt = { Partir = true },
+    nl = { Rondom = true },
 }
 
 -- Subpages ("Frankfurt/Altstadt"), the destinations of the "Go next" section, the other articles of the
@@ -79,31 +102,39 @@ local GO_NEXT = {
 function Download.candidates(page, lang)
     local prefix = page.title .. "/"
     local linked = Html.linked_titles(page.html, page.articles, page.title)
+    -- a title that is a redirect to a page already in the book is not offered again (Kraków links "Auschwitz", the region
+    -- lists "Auschwitz-Birkenau"): a title is taken together with the page it leads to
+    local leads_to = page.redirects_to or {}
     local taken = { [page.title] = true }
+    local function free(title) return not taken[title] and not taken[leads_to[title] or title] end
+    local function take(title)
+        taken[title] = true
+        taken[leads_to[title] or title] = true
+    end
     local sub, next_, region, other = {}, {}, {}, {}
     local child = {}
     for _, title in ipairs(page.children or {}) do child[title] = true end
     for _, title in ipairs(linked) do
         -- the parts of the page: its subpages ("Frankfurt/Altstadt") and the articles filed under it in the guide
         -- hierarchy (the districts of Riga are "Vecrīga", "Riga Centrs", ...)
-        if title:sub(1, #prefix) == prefix or child[title] then
+        if (title:sub(1, #prefix) == prefix or child[title]) and free(title) then
             sub[#sub + 1] = title
-            taken[title] = true
+            take(title)
         end
     end
     for _, title in ipairs(Html.section_links(page.html, GO_NEXT[lang] or {}, page.articles, page.title)) do
-        if not taken[title] then
+        if free(title) then
             next_[#next_ + 1] = title
-            taken[title] = true
+            take(title)
         end
     end
     local region_title
     if page.region then
         region_title = page.region.title
         for _, title in ipairs(page.region.members) do
-            if not taken[title] and title ~= region_title and title:sub(1, #prefix) ~= prefix then
+            if free(title) and title ~= region_title and title:sub(1, #prefix) ~= prefix then
                 region[#region + 1] = title
-                taken[title] = true
+                take(title)
             end
         end
     end
@@ -112,26 +143,29 @@ function Download.candidates(page, lang)
     for _, title in ipairs(page.topics or {}) do topic_set[title] = true end
     for _, title in ipairs(page.reading or {}) do reading_set[title] = true end
     for _, title in ipairs(linked) do
-        if not taken[title] then
+        if free(title) then
             if topic_set[title] then
                 topics[#topics + 1] = title
-                taken[title] = true
+                take(title)
             elseif reading_set[title] then
                 reading[#reading + 1] = title
-                taken[title] = true
+                take(title)
             end
         end
     end
     -- the pages above this one (region, country): their overview is background for the whole trip
     local parents = {}
     for _, title in ipairs(page.ancestors or {}) do
-        if not taken[title] then
+        if free(title) then
             parents[#parents + 1] = title
-            taken[title] = true
+            take(title)
         end
     end
     for _, title in ipairs(linked) do
-        if not taken[title] then other[#other + 1] = title end
+        if free(title) then
+            other[#other + 1] = title
+            take(title)
+        end
     end
     return sub, next_, region, other, region_title, topics, parents, reading
 end
@@ -143,7 +177,7 @@ function Download.fetch_page(lang, title, with_region, trap)
         local page, err = Net.fetch_page(lang, title)
         if page then
             if with_region then
-                page.children = Net.fetch_children(lang, page)
+                page.children, page.redirects_to = Net.fetch_children(lang, page)
                 page.topics, page.reading = Net.fetch_topics(lang, page)
                 if page.parent_id then
                     page.region = Net.fetch_region(lang, page.parent_id)
@@ -171,9 +205,9 @@ function Download.search(lang, text)
 end
 
 -- Lead photo of a page for the cover (bytes) or nil; never fails the download.
-local function fetch_lead(lang, title, trap)
+local function fetch_lead(lang, title, html, trap)
     local completed, data = Trapper:dismissableRunInSubprocess(function()
-        return Net.fetch_lead_image(lang, title)
+        return Net.fetch_lead_image(lang, title, html)
     end, trap or Trapper.current_widget, true)
     if completed and type(data) == "string" and data ~= "" then return data end
 end
@@ -577,7 +611,7 @@ function Download.run(root, groups, opts)
         end
     end
     if cache.lead == nil then
-        cache.lead = fetch_lead(lang, root.title, trap) or false
+        cache.lead = fetch_lead(lang, root.title, root.html, trap) or false
         release(trap)
     end
     local lead = cache.lead or nil

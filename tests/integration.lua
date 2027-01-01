@@ -37,7 +37,7 @@ local groups = {
     { label = "Parts of " .. root.title, desc = "districts and parts", titles = sub, kind = "parts" },
     { label = "Go next", desc = "places to go next", titles = go_next },
 }
-if os.getenv("WV_REGION") == "1" then groups[#groups + 1] = { label = "More from " .. tostring(region_title), desc = "more from " .. tostring(region_title), titles = region } end
+if os.getenv("WV_REGION") == "1" then groups[#groups + 1] = { label = "More in " .. tostring(region_title), desc = "other places in " .. tostring(region_title), titles = region } end
 local extra = {}
 for i = 1, math.min(tonumber(os.getenv("WV_OTHER") or 0), #other) do extra[#extra + 1] = other[i] end
 if #extra > 0 then groups[#groups + 1] = { label = "Related pages", titles = extra, on_cover = false } end
@@ -60,7 +60,7 @@ for k, v in pairs(stats) do print("  stat", k, type(v) == "table" and table.conc
 
 -- cover without a photo and with a long title
 local Cover = require("wvcover")
-local plain = Cover.render({ title = "Bosnia and Herzegovina: Sarajevo and the surrounding mountains", lines = { "Parts of Sarajevo", "Around Sarajevo", "More from Federation of Bosnia and Herzegovina" }, footer = "Wikivoyage", tmp = outdir .. "/cover.tmp.jpg" })
+local plain = Cover.render({ title = "Bosnia and Herzegovina: Sarajevo and the surrounding mountains", lines = { "Parts of Sarajevo", "Around Sarajevo", "More in Federation of Bosnia and Herzegovina" }, footer = "Wikivoyage", tmp = outdir .. "/cover.tmp.jpg" })
 check(plain and #plain > 1000, "cover without photo")
 local f = assert(io.open(outdir .. "/cover-nophoto.jpg", "wb")); f:write(plain); f:close()
 

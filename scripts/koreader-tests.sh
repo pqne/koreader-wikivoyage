@@ -26,4 +26,5 @@ trap 'rm -f "$log"' EXIT
 ./luajit "$tests/ui-smoke.lua" "$plugin" "$work/out" "Kraków" 2>&1 | grep -E '^(ok|done)|error|attempt' | tee -a "$log" || true
 ./luajit "$tests/nested.lua" "$plugin" "$work/out" 2>&1 | grep -E '^(ok|FAIL|done)|error|attempt' | tee -a "$log" || true
 ./luajit "$tests/kinds.lua" "$plugin" "$work/out" 2>&1 | grep -E '^(ok|FAIL|done)|error|attempt' | tee -a "$log" || true
+./luajit "$tests/gonext.lua" "$plugin" "$work/out" 2>&1 | grep -E '^(ok|FAIL|done)|error|attempt' | tee -a "$log" || true
 if grep -qE '^FAIL|attempt to|stack traceback' "$log" || ! grep -q '^done' "$log"; then echo "KOReader tests FAILED" >&2; exit 1; fi

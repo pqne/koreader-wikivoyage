@@ -273,6 +273,35 @@ eq(Api.topic_kind(cats["Cold War Europe"]), "reading", "a war is further reading
 eq(Api.topic_kind(cats["UNESCO World Heritage List"]), "reading", "the World Heritage list is further reading")
 eq(Api.topic_kind(nil), "tips", "unknown is a tip")
 
+-- cover photo: photos, not maps
+eq(Html.is_photo_name("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Riga_skyline.jpg/800px-Riga_skyline.jpg"), true, "a JPEG named like a photo is a photo")
+eq(Html.is_photo_name("//upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Riga_districts_map.png/250px-Riga_districts_map.png"), false, "a PNG map is not a photo")
+eq(Html.is_photo_name("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Karte_Riga.jpg/800px-Karte_Riga.jpg"), false, "a JPEG named Karte is not a photo")
+eq(Html.is_photo_name("https://upload.wikimedia.org/wikipedia/commons/a/ab/Airplane_view.JPG"), true, "an original (no thumb) JPG")
+eq(Html.is_photo_name("https://upload.wikimedia.org/wikipedia/commons/a/ab/Flag_of_Latvia.jpg"), false, "a flag is not a photo")
+local cands = Html.photo_candidates(table.concat({
+    '<img src="//u/thumb/1/11/Banner_Riga.jpg/960px-Banner_Riga.jpg" width="960" height="120"/>',
+    '<img src="//u/thumb/2/22/Riga_map.jpg/250px-Riga_map.jpg" width="250" height="200"/>',
+    '<img src="//u/thumb/3/33/Icon.jpg/20px-Icon.jpg" width="20" height="20"/>',
+    '<img src="//u/thumb/4/44/House_of_the_Blackheads.jpg/250px-House_of_the_Blackheads.jpg" width="250" height="188"/>',
+    '<img src="//u/thumb/5/55/Old_town.jpg/250px-Old_town.jpg" width="250" height="167"/>',
+}), "en")
+eq(#cands, 2, "photo candidates skip the banner, the map and the icon")
+eq(cands[1].url, "https://u/thumb/4/44/House_of_the_Blackheads.jpg/250px-House_of_the_Blackheads.jpg", "the first photo comes first")
+eq(Html.thumb_url(cands[1].url, 960), "https://u/thumb/4/44/House_of_the_Blackheads.jpg/960px-House_of_the_Blackheads.jpg", "thumb_url asks for another width")
+
+-- redirects among the linked titles
+local reds = Api.parse_redirects({ query = {
+    normalized = { { from = "krakow", to = "Krakow" } },
+    redirects = { { from = "Auschwitz", to = "Auschwitz-Birkenau" }, { from = "Krakow", to = "Kraków" } },
+    pages = {},
+} })
+eq(reds["Auschwitz"], "Auschwitz-Birkenau", "a redirect leads to its target")
+eq(reds["krakow"], "Kraków", "a normalised title that is a redirect leads to the final target")
+eq(reds["Kraków"], nil, "a title that is not a redirect is not in the map")
+eq(next(Api.parse_redirects({ query = { pages = {} } })), nil, "no redirects, empty map")
+has(Api.children_url("en", { "A" }), "redirects=1", "children_url resolves redirects")
+
 -- bundle + epub
 local function mkpage(ttl, html, extra)
     local p = { title = ttl, pageid = 1, revid = 2, html = html, sections = {}, articles = { Hesse = true, Frankfurt = true, ["Frankfurt/Altstadt"] = true }, redirects = {} }
@@ -439,6 +468,114 @@ eq(many:capped_images(10, 400)[1].order, 11, "the photos after the first ten are
 -- failed image is removed again
 b:drop_images({ ["images/img00001.jpg"] = true })
 lacks(b.pages[1].body, "images/img00001", "drop_images")
+
+-- translations (wvgettext + l10n/*.po)
+local Gettext = require("wvgettext")
+local function read(path)
+    local f = assert(io.open(path, "rb"))
+    local s = f:read("*a")
+    f:close()
+    return s
+end
+local po = Gettext.parse_po('# c\nmsgid ""\nmsgstr ""\n"Language: xx\\n"\n\nmsgid "A \\"quoted\\"\\nline"\nmsgstr "Eine "\n"Zeile\\n"\n\n#, fuzzy\nmsgid "Fuzzy"\nmsgstr "Unscharf"\n\nmsgid "Open"\nmsgstr ""\n\nmsgid "%1 page"\nmsgid_plural "%1 pages"\nmsgstr[0] "%1 Seite"\nmsgstr[1] "%1 Seiten"\n')
+eq(po['A "quoted"\nline'], "Eine Zeile\n", "po: escapes and continuation lines")
+eq(po["Fuzzy"], nil, "po: fuzzy entries are left out")
+eq(po["Open"], nil, "po: untranslated entries are left out")
+eq(po["%1 page"][2], "%1 Seiten", "po: plural forms")
+for _, c in ipairs({ { "pl", 1, 1 }, { "pl", 2, 2 }, { "pl", 4, 2 }, { "pl", 5, 3 }, { "pl", 12, 3 }, { "pl", 22, 2 }, { "pl", 112, 3 },
+    { "fr", 0, 1 }, { "fr", 1, 1 }, { "fr", 2, 2 }, { "pt", 0, 1 }, { "de", 0, 2 }, { "de", 1, 1 }, { "nl", 2, 2 } }) do
+    eq(Gettext.plural_form(c[1], c[2]), c[3], string.format("plural form of %d in %s", c[2], c[1]))
+end
+Gettext.use("de", plugin)
+eq(Gettext("Cancel"), "Abbrechen", "a German string")
+eq(Gettext("A string nobody translated"), "A string nobody translated", "an unknown string stays English")
+eq(Gettext.ngettext("%1 page", "%1 pages", 1), "%1 Seite", "German singular")
+eq(Gettext.ngettext("%1 page", "%1 pages", 3), "%1 Seiten", "German plural")
+Gettext.use("pl", plugin)
+eq(Gettext.ngettext("%1 page", "%1 pages", 3), "%1 strony", "Polish few")
+eq(Gettext.ngettext("%1 page", "%1 pages", 7), "%1 stron", "Polish many")
+Gettext.use("pt_BR", plugin)
+eq(Gettext("Cancel"), "Cancelar", "pt_BR uses the Portuguese catalog")
+Gettext.use("en", plugin)
+eq(Gettext("Cancel"), "Cancel", "English is untouched")
+eq(Gettext.ngettext("%1 page", "%1 pages", 2), "%1 pages", "English plural")
+Gettext.use("ja", plugin)
+eq(Gettext("Cancel"), "Cancel", "a language without catalog stays English")
+
+-- every string of the plugin is in every catalog, and no catalog has strings the plugin no longer has
+local function literal_at(src, pos) -- pos at the opening quote
+    local i, buf = pos + 1, {}
+    while true do
+        local c = src:sub(i, i)
+        if c == "" then error("unterminated string") end
+        if c == "\\" then
+            local n = src:sub(i + 1, i + 1)
+            buf[#buf + 1] = n == "n" and "\n" or n == "t" and "\t" or n
+            i = i + 2
+        elseif c == '"' then
+            return table.concat(buf), i + 1
+        else
+            buf[#buf + 1] = c
+            i = i + 1
+        end
+    end
+end
+local source_ids, plural_ids = {}, {}
+for _, name in ipairs({ "main.lua", "wvdownload.lua", "wvprogress.lua" }) do
+    local src = read(plugin .. "/" .. name)
+    local init = 1
+    while true do
+        local s, e, n = src:find('[^%w_%.](N?)_%(%s*"', init)
+        if not s then break end
+        local id, after = literal_at(src, e)
+        if n == "N" then
+            local plural = literal_at(src, select(2, src:find('^%s*,%s*"', after)))
+            plural_ids[id] = plural
+        end
+        source_ids[id] = true
+        init = after
+    end
+end
+local NOT_TRANSLATED = { ["Wikivoyage"] = true, ["Wikivoyage %1"] = true, ["OK"] = true }
+local function placeholders(s)
+    local list = {}
+    for p in s:gmatch("%%%d") do list[#list + 1] = p end
+    table.sort(list)
+    return table.concat(list, " ")
+end
+local n_ids = 0
+for _ in pairs(source_ids) do n_ids = n_ids + 1 end
+eq(n_ids > 100, true, "the plugin has translatable strings (" .. n_ids .. ")")
+for _, code in ipairs({ "de", "es", "fr", "it", "pl", "pt", "nl" }) do
+    local cat = Gettext.parse_po(read(plugin .. "/l10n/" .. code .. ".po"))
+    local missing, wrong, stale = {}, {}, {}
+    for id in pairs(source_ids) do
+        local tr = cat[id]
+        if not NOT_TRANSLATED[id] then
+            if tr == nil then
+                missing[#missing + 1] = id
+            elseif plural_ids[id] then
+                local want = code == "pl" and 3 or 2
+                if type(tr) ~= "table" or #tr ~= want then
+                    wrong[#wrong + 1] = id
+                else
+                    for _f, form in ipairs(tr) do
+                        if placeholders(form) ~= placeholders(id) and placeholders(form) ~= placeholders(plural_ids[id]) then wrong[#wrong + 1] = id end
+                    end
+                end
+            elseif type(tr) ~= "string" or placeholders(tr) ~= placeholders(id) or select(2, tr:gsub("\n", "")) ~= select(2, id:gsub("\n", "")) then
+                wrong[#wrong + 1] = id
+            end
+        end
+    end
+    for id in pairs(cat) do
+        if not source_ids[id] then stale[#stale + 1] = id end
+    end
+    eq(table.concat(missing, " | "), "", code .. ": no untranslated string")
+    eq(table.concat(wrong, " | "), "", code .. ": placeholders, lines and plural forms match the English text")
+    eq(table.concat(stale, " | "), "", code .. ": no string the plugin does not have")
+end
+Gettext.use(nil, nil)
 
 print(string.format("%d checks, %d failures", count, failures))
 os.exit(failures == 0 and 0 or 1)

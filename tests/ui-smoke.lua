@@ -9,6 +9,7 @@ require("setupkoenv")
 G_defaults = require("luadefaults"):open()
 G_reader_settings = require("luasettings"):open(outdir .. "/settings.reader.lua")
 require("document/canvascontext"):init(require("device"))
+if os.getenv("WV_LANG") then require("gettext").changeLang(os.getenv("WV_LANG")) end -- e.g. de_DE: look at a translation
 
 local Blitbuffer = require("ffi/blitbuffer")
 local Screen = require("device").screen
@@ -42,7 +43,7 @@ shot("1-home")
 local Download = require("wvdownload")
 local page = assert(Download.fetch_page("en", title, true))
 wv:showView(function() wv:viewPage(page) end)
-assert(wv.menu.item_table[1].text:find("Recommended", 1, true), "the recommended book is the first entry of a city page")
+assert(os.getenv("WV_LANG") or wv.menu.item_table[1].text:find("Recommended", 1, true), "the recommended book is the first entry of a city page")
 print("ok   recommended entry:", wv.menu.item_table[1].text, wv.menu.item_table[1].mandatory)
 shot("2-page")
 

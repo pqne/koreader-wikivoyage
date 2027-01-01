@@ -15,7 +15,7 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local filemanagerutil = require("apps/filemanager/filemanagerutil")
 local logger = require("logger")
-local _ = require("gettext")
+local _ = require("wvgettext")
 local T = require("ffi/util").template
 local N_ = _.ngettext
 
@@ -475,9 +475,11 @@ function Wikivoyage:viewPage(page)
     local function add_group(label, desc, titles, on_cover, kind)
         if #titles > 0 then groups[#groups + 1] = { label = label, desc = desc, on_cover = on_cover, kind = kind, titles = titles } end
     end
-    add_group(T(_("Parts of %1"), page.title), _("districts and parts"), sub, nil, "parts")
+    local kind = Download.kind(page)
+    local parts_label, parts_desc = Download.parts_group(kind, page.title, sub)
+    add_group(parts_label, parts_desc, sub, nil, "parts")
     add_group(_("Go next"), _("places to go next"), go_next, nil, "around")
-    add_group(T(_("More from %1"), region_title or ""), T(_("more from %1"), region_title or ""), region, nil, "region")
+    add_group(T(_("More in %1"), region_title or ""), T(_("other places in %1"), region_title or ""), region, nil, "region")
     add_group(_("Parent regions"), _("parent regions"), parents, false, "parents")
     add_group(_("Travel topics"), _("travel topics"), topics, false, "topics")
     add_group(_("Further reading"), _("further reading"), reading, false, "reading")
@@ -486,7 +488,6 @@ function Wikivoyage:viewPage(page)
 
     local items = {}
     -- The recommended book for this kind of page: the most complete useful one, one tap.
-    local kind = Download.kind(page)
     local recommended = Download.recommended_groups(kind, groups)
     if #recommended > 0 then
         local n = 1
@@ -532,7 +533,7 @@ function Wikivoyage:viewPage(page)
         local upto = n_groups
         local count = #sub + #go_next + #region
         table.insert(items, {
-            text = T(_("… + %1 more from the region “%2” (%3 pages)"), #region, region_title, count + 1),
+            text = T(_("… + %1 more in “%2” (%3 pages)"), #region, region_title, count + 1),
             callback = function() self:download(page, first_groups(groups, upto)) end,
         })
     end

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+- Translations: the plugin's texts are available in German, Spanish, French, Italian, Polish, Portuguese and Dutch (KOReader's interface language; first drafts, corrections welcome).
+- The "Go next" section is found in all eight offered editions (English, German, Spanish, French, Italian, Polish, Portuguese, Dutch).
+- The cover is a photo, not a map: the page image is used only if it is a photo, else the first photo of the page.
+- Cover groups: Districts (city), Places (region), Regions (country), Countries (continent) instead of "Parts of X"; "More in X" for the rest of the region.
+- Two titles that lead to one page (a redirect and its target) are offered and counted once (Kraków: 49 pages, not 50).
+
 ## 0.8.1
 - Every external link has a dashed underline on its text (also on the About page); the globe is gone. Internal links keep the solid underline, and "How to read this book" explains the two looks.
 - The progress bar no longer waits when the total is corrected (the real number of photos, the timing of the first photos): it keeps its place and the rest of the bar stands for the remaining work.

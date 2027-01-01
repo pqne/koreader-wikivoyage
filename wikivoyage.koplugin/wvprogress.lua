@@ -19,7 +19,7 @@ local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local time = require("ui/time")
-local _ = require("gettext")
+local _ = require("wvgettext")
 local Screen = Device.screen
 
 local Progress = InputContainer:extend{

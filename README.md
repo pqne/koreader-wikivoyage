@@ -4,7 +4,7 @@ Browse Wikivoyage on your e-reader and save travel guides as EPUB books, optiona
 
 ## What you get
 - Search Wikivoyage (any language) or browse by continent, then open a page.
-- Save a page alone, with its subpages (districts), with the destinations of its "Go next" section (English, German, Spanish), with the rest of its parent region, or with a hand-picked set of linked pages.
+- Save a page alone, with its subpages (districts), with the destinations of its "Go next" section (English, German, Spanish, French, Italian, Polish, Portuguese, Dutch), with the rest of its parent region, or with a hand-picked set of linked pages.
 - A generated cover, a grouped table of contents (the page, its districts, nearby destinations, the rest of the region) and optional photos.
 - Links to pages that are not in the book get an **Open in Wikivoyage** button.
 - A last page with when and how the book was made, the licenses, and links to the page histories (authors) and photo credits.
@@ -24,6 +24,9 @@ The start screen also has the language, photos on/off, the page limit per downlo
 **With the App Store plugin** (Tools → App Store): search for "wikivoyage", install, restart KOReader. Updates show up there too.
 
 **By hand:** download `wikivoyage.koplugin-<version>.zip` from the latest release and extract it so that `koreader/plugins/wikivoyage.koplugin/main.lua` exists (USB, SSH, or KOReader's archive viewer: open the zip, "Extract all files", choose the `plugins` folder). Restart KOReader. If the e-reader's browser only downloads some file types, rename the file back to `.zip` in KOReader's file browser after the download.
+
+## Languages
+The plugin follows KOReader's interface language: English, German, Spanish, French, Italian, Polish, Portuguese and Dutch are translated (a language without a translation stays English). The translations are first drafts: corrections from native speakers are welcome, see DEVELOPMENT.md.
 
 ## License
 GNU AGPL-3.0, see `LICENSE`.
