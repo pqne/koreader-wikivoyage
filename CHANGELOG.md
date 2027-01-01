@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+- Photo size setting on the start screen: S (330 px), M (500 px, the size until now), L (960 px), XL (1280 px) or fit this screen (the default: the size that suits the device, e.g. 960 px on a 300 dpi Kindle). Larger photos make larger books (about 230 KB per photo at 960 px instead of 70 KB at 500 px).
+- A refresh asks when the guide's photo size differs from the current one; with the current size the photos are downloaded again.
+- A plugin update no longer rebuilds every saved guide on its next refresh: only updates that change how books are made do.
+
 ## 0.12.0
 - A refresh leaves a guide that did not change as it is ("Kraków: up to date"): no rebuild, the file is not written again.
 - A refresh uses the settings the guide was made with (photos, limits, cover shape). When they differ from the current ones it asks, listing only the differences, whether to keep the book's settings or use the current ones.

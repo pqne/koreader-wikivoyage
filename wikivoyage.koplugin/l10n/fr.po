@@ -35,6 +35,21 @@ msgstr "Parcourir par continent"
 msgid "Language: %1"
 msgstr "Langue : %1"
 
+msgid "S (%1 px)"
+msgstr "S (%1 px)"
+
+msgid "M (%1 px)"
+msgstr "M (%1 px)"
+
+msgid "L (%1 px)"
+msgstr "L (%1 px)"
+
+msgid "XL (%1 px)"
+msgstr "XL (%1 px)"
+
+msgid "fit this screen (%1 px)"
+msgstr "adapté à cet écran (%1 px)"
+
 msgid "Save folder: %1"
 msgstr "Dossier d'enregistrement : %1"
 
@@ -420,6 +435,9 @@ msgstr "classique (2:3)"
 msgid "fits this screen"
 msgstr "adapté à cet écran"
 
+msgid "%1 px"
+msgstr "%1 px"
+
 msgid "no limit"
 msgstr "sans limite"
 
@@ -437,6 +455,9 @@ msgstr "Pages par téléchargement : %1"
 
 msgid "Cover shape: %1"
 msgstr "Format de la couverture : %1"
+
+msgid "Photo size: %1"
+msgstr "Taille des photos : %1"
 
 msgid "Settings of “%1” differ from current settings (book → now):"
 msgstr "Réglages de « %1 » différents des réglages actuels (livre → maintenant) :"

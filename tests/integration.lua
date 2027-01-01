@@ -148,15 +148,42 @@ do
         "the current settings rebuild the book from its own pages and photos (" .. tostring(rebuilt and rebuilt.images) .. " photos)")
     if images then
         -- photos switched off now, and the current settings chosen: the rebuilt book has none
-        Download.choose = function(_, options) return options[#options][2] end
-        local _, text_only = Download.refresh(path, { tmp_dir = outdir, current = { images = false, cover_shape = "classic" } })
+        question = nil
+        Download.choose = function(text, options) question = text; return options[#options][2] end
+        local _, text_only = Download.refresh(path, { tmp_dir = outdir, current = { images = false, photo_width = 960, cover_shape = "classic" } })
         Download.choose = real_choose
-        check(text_only and text_only.images == 0 and text_only.downloaded_pages == 0, "the current settings without photos make a book without photos")
+        check(text_only and text_only.images == 0 and text_only.downloaded_pages == 0 and question and not question:find("Photo size", 1, true),
+            "the current settings without photos make a book without photos (the photo size is not asked about)")
         local _, back = Download.run(root, groups, { lang = lang, dir = outdir, images = images, selection = { kinds = kinds } })
         check(back, "the book with photos again")
+        -- another photo size now, and the current settings chosen: the photos are downloaded again in that size
+        -- (the photo bytes are stubbed in the offline tests: the addresses show the size)
+        local function photo_widths()
+            local widths, seen = {}, {}
+            for src in pairs(Download.read_book_data(path).images or {}) do
+                local px = src:match("/thumb/.-/(%d+)px%-")
+                if px and not seen[px] then seen[px] = true; widths[#widths + 1] = px end
+            end
+            table.sort(widths)
+            return table.concat(widths, ",")
+        end
+        check(photo_widths() == "500", "a new download fetches 500 px photos by default")
+        question = nil
+        Download.choose = function(text, options) question = text; return options[#options][2] end
+        local _, smaller = Download.refresh(path, { tmp_dir = outdir, current = { images = true, photo_width = 330, cover_shape = "screen" } })
+        Download.choose = real_choose
+        check(question and question:find("Photo size: 500 px → 330 px", 1, true) and smaller and smaller.downloaded_pages == 0
+            and smaller.downloaded_images > 0 and photo_widths() == "330",
+            "another photo size downloads the photos again in that size (" .. tostring(smaller and smaller.downloaded_images) .. " photos, "
+            .. photo_widths() .. " px)")
+        question = nil
+        Download.choose = function(text, options) question = text; return options[1][2] end
+        local _, same_size = Download.refresh(path, { tmp_dir = outdir, current = { images = true, photo_width = 330, cover_shape = "screen" } })
+        Download.choose = real_choose
+        check(question == nil and same_size and same_size.up_to_date, "and with that size a refresh is up to date")
     end
-    -- a guide saved with 0.11.0 (its data has no record of what it was made from): refreshed by rebuilding it
-    do
+    -- guides built with other versions: the book's data is changed as if an older plugin had made it
+    local function rewrite_book_data(change)
         local Archiver = require("ffi/archiver")
         local rapidjson = require("rapidjson")
         local reader, files = Archiver.Reader:new(), {}
@@ -169,18 +196,37 @@ do
         reader:close()
         for _i, file in ipairs(files) do
             if file.path == Download.BOOK_DATA then
-                local old_data = rapidjson.decode(file.data)
-                old_data.built = nil
-                file.data = rapidjson.encode(old_data)
+                local data = rapidjson.decode(file.data)
+                change(data)
+                file.data = rapidjson.encode(data)
             end
         end
         assert(require("wvepub").write(files, path, Archiver))
-        local _, older = Download.refresh(path, { tmp_dir = outdir })
-        check(older and not older.up_to_date and older.downloaded_pages == 0 and older.pages == base.pages,
-            "a guide saved with 0.11.0 is rebuilt from its own pages")
-        local _, after = Download.refresh(path, { tmp_dir = outdir })
-        check(after and after.up_to_date, "and is up to date after that")
     end
+    check(Download.older("v0.9.0", "0.12.0") and not Download.older("0.12.0", "0.12.0") and not Download.older("v0.12.1", "0.12.0")
+        and not Download.older("0.11.10", "0.11.9"), "versions compare by their numbers")
+    -- a guide saved with 0.11.0 (no record of what it was made from): rebuilt once from its own pages
+    rewrite_book_data(function(data) data.built = nil end)
+    local _, from_011 = Download.refresh(path, { tmp_dir = outdir })
+    check(from_011 and not from_011.up_to_date and from_011.downloaded_pages == 0 and from_011.pages == base.pages,
+        "a guide saved with 0.11.0 is rebuilt from its own pages")
+    local _, after = Download.refresh(path, { tmp_dir = outdir })
+    check(after and after.up_to_date, "and is up to date after that")
+    -- built with a version that makes books differently (before REBUILD_BEFORE): rebuilt, nothing downloaded
+    rewrite_book_data(function(data) data.built.plugin = "v0.11.9" end)
+    local _, rebuilt_old = Download.refresh(path, { tmp_dir = outdir })
+    check(rebuilt_old and not rebuilt_old.up_to_date and rebuilt_old.downloaded_pages == 0 and rebuilt_old.downloaded_images == 0,
+        "a guide from before " .. Download.REBUILD_BEFORE .. " is rebuilt without downloading anything")
+    -- built with a newer version that still makes books the same way: up to date
+    rewrite_book_data(function(data) data.built.plugin = "v" .. Download.REBUILD_BEFORE end)
+    local _, same_way = Download.refresh(path, { tmp_dir = outdir })
+    check(same_way and same_way.up_to_date, "a guide from " .. Download.REBUILD_BEFORE .. " on is up to date")
+    -- built before the page data or the photos changed: those are downloaded again
+    rewrite_book_data(function(data) data.built.plugin = "v0.10.0" end)
+    local _, refetched = Download.refresh(path, { tmp_dir = outdir })
+    check(refetched and refetched.downloaded_pages == refetched.pages - 1 and refetched.downloaded_images == refetched.images,
+        "a guide from before " .. Download.REFETCH_PAGES_BEFORE .. " gets its pages and photos again (" .. tostring(refetched and refetched.downloaded_pages) .. " pages, "
+        .. tostring(refetched and refetched.downloaded_images) .. " photos)")
     -- one page changed on the wiki since: only that one is downloaded again
     local changed_title = groups[1].titles[1]
     local real_current = Net.fetch_current_revisions

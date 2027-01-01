@@ -41,8 +41,10 @@ emulator (`tests/*.lua` except `unit.lua`).
 7. **A refresh is a download.** `Download.refresh` sorts the page's links into groups again and applies the stored choice and
    answers, then runs `Download.run` with a cache made of the old book's unchanged pages and its photos: the result must be
    the book a new download with the same choice makes. No second code path for building a refreshed book. The book keeps the
-   settings it was made with (photos, limits, cover shape); when they differ from the current ones the user chooses, and a
-   refresh that would change nothing (no page downloaded, same pages, same plugin version and settings) leaves the file as it
-   is.
+   settings it was made with (photos, photo size, limits, cover shape); when they differ from the current ones the user chooses, and a
+   refresh that would change nothing (no page downloaded, same pages and settings, built with a version from `REBUILD_BEFORE`
+   on) leaves the file as it is. What a newer plugin redoes for an older guide is decided by three versions in
+   `wvdownload.lua` (`REBUILD_BEFORE`, `REFETCH_PAGES_BEFORE`, `REFETCH_PHOTOS_BEFORE`, raised in release PRs, see
+   `AGENTS.md`), not by the plugin version itself: a release that changes only menus leaves saved guides alone.
 8. **A download never fails because of an extra.** The cover photo, the revision dates and the phrasebooks are optional: a
    failed request leaves them out.

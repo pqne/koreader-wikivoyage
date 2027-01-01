@@ -67,7 +67,8 @@ function Bundle:resolve(title)
 end
 
 -- Cleans every page and rewrites its links. opts.images: keep images (all of them are collected in self.images, in document
--- order, with their rank on the first page that shows them; see capped_images for what a limit would leave out).
+-- order, with their rank on the first page that shows them; see capped_images for what a limit would leave out);
+-- opts.photo_width: the width of the photos to fetch (see Html.collect_images).
 function Bundle:finalize(opts)
     opts = opts or {}
     for _, page in ipairs(self.pages) do
@@ -99,7 +100,7 @@ function Bundle:finalize(opts)
                     end
                     return img.path
                 end,
-            })
+            }, opts.photo_width)
         end
         page.body = Html.mark_external(html)
         page.html = nil

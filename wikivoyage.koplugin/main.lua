@@ -42,6 +42,7 @@ local REGIONS = {
 local MAX_PAGES_CHOICES = { 0, 20, 40, 60, 100 }
 local PHOTOS_PAGE_CHOICES = { 0, 10, 20, 40, 80, 160 }
 local PHOTOS_BOOK_CHOICES = { 0, 100, 200, 400, 800 }
+local PHOTO_SIZE_CHOICES = { "s", "m", "l", "xl", "screen" }
 
 local WVMenu = Menu:extend{
     is_borderless = true,
@@ -173,10 +174,25 @@ function Wikivoyage:screenRatio()
     return math.min(w, h) / math.max(w, h)
 end
 
+-- "s" | "m" | "l" | "xl" | "screen" (the size that fits this device, see Html.screen_photo_width)
+function Wikivoyage:photoSize()
+    local size = self.settings:readSetting("photo_size", "screen")
+    if size ~= "screen" and not Html.PHOTO_WIDTHS[size] then size = "screen" end
+    return size
+end
+
+-- The width of the photos to fetch, in pixels.
+function Wikivoyage:photoWidth()
+    local size = self:photoSize()
+    if size ~= "screen" then return Html.PHOTO_WIDTHS[size] end
+    local Screen = require("device").screen
+    return Html.screen_photo_width(math.min(Screen:getWidth(), Screen:getHeight()))
+end
+
 -- The start screen's settings that shape a book (kept in the book; a refresh compares them).
 function Wikivoyage:bookSettings()
     return {
-        images = self:withImages(), max_pages = self:maxPages(), max_photos_page = self:photosPerPage(),
+        images = self:withImages(), photo_width = self:photoWidth(), max_pages = self:maxPages(), max_photos_page = self:photosPerPage(),
         max_photos_total = self:photosPerBook(), cover_shape = self:coverShape(),
     }
 end
@@ -337,6 +353,13 @@ function Wikivoyage:viewHome()
         callback = function() self:changeSetting("images", not self:withImages()) end,
     })
     if self:withImages() then
+        local size_names = {
+            s = _("S (%1 px)"), m = _("M (%1 px)"), l = _("L (%1 px)"), xl = _("XL (%1 px)"), screen = _("fit this screen (%1 px)"),
+        }
+        table.insert(items, {
+            text = Download.setting_line("photo_width", nil, T(size_names[self:photoSize()], self:photoWidth())),
+            callback = function() self:changeSetting("photo_size", next_choice(PHOTO_SIZE_CHOICES, self:photoSize())) end,
+        })
         table.insert(items, {
             text = Download.setting_line("max_photos_page", self:photosPerPage() or false),
             callback = function() self:changeSetting("photos_per_page", next_choice(PHOTOS_PAGE_CHOICES, self:photosPerPage() or 0)) end,
@@ -711,6 +734,7 @@ function Wikivoyage:runDownload(page, groups, cache, selection)
         dir = self:saveDir(),
         tmp_dir = DataStorage:getDataDir() .. "/cache",
         images = self:withImages(),
+        photo_width = self:photoWidth(),
         cover_ratio = self:coverRatio(),
         cover_shape = self:coverShape(),
         max_pages = self:maxPages(),

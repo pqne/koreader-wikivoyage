@@ -478,14 +478,27 @@ function Html.thumb_url(url, width)
     return (url:gsub("/%d+px%-", "/" .. width .. "px-", 1))
 end
 
-Html.PHOTO_WIDTH = 500
+Html.PHOTO_WIDTH = 500 -- M, and the size of the photos in books made before there was a choice
+Html.PHOTO_WIDTHS = { s = 330, m = 500, l = 960, xl = 1280 } -- Wikimedia's standard widths that suit a book
+
+-- The photo width that fits a screen this wide (in portrait, pixels): photos are shown at 80% of the text width, the text
+-- about 90% of the screen; the smallest standard width that is not enlarged by more than about a tenth, at most 1280.
+function Html.screen_photo_width(screen_width)
+    local shown = screen_width * 0.9 * 0.8
+    for _i, width in ipairs({ 330, 500, 960 }) do
+        if width >= shown * 0.9 then return width end
+    end
+    return 1280
+end
 Html.MAX_PHOTO_HEIGHT = 1.1 -- of the text width (a page of text is about 1.3 to 1.4 times as high as wide): leaves room for the caption
 
 local IMAGE_EXT = { png = "image/png", jpg = "image/jpeg", jpeg = "image/jpeg", gif = "image/gif", svg = "image/svg+xml" }
 Html.IMAGE_EXT = IMAGE_EXT
 
 -- Replaces <img> tags: registry.add(src, ext, width, height, file, fallback) returns the in-book path or nil to drop the image.
-function Html.collect_images(html, lang, registry)
+-- photo_width: the width of the Wikimedia thumbnails to fetch (default Html.PHOTO_WIDTH).
+function Html.collect_images(html, lang, registry, photo_width)
+    photo_width = photo_width or Html.PHOTO_WIDTH
     return (html:gsub("<img%s[^>]*>", function(tag)
         local src = tag:match('%ssrc="([^"]*)"')
         if not src or src == "" or src:sub(1, 5) == "data:" then return "" end
@@ -495,13 +508,11 @@ function Html.collect_images(html, lang, registry)
         local ext = (src:gsub("%?.*$", "")):match("%.(%a%a%a?%a?)$")
         ext = ext and ext:lower()
         if not ext or not IMAGE_EXT[ext] then return "" end
-        -- Wikimedia thumbnails come in fixed widths; fetch the 500 px one, the CSS shows it at the full text width.
+        -- Wikimedia thumbnails come in fixed widths; fetch the chosen one, the CSS shows it at the full text width.
         -- The size the page itself uses stays as the fallback (it is usually cached on the server and not rate limited).
         local original = src
         if src:find("/thumb/", 1, true) then
-            src = src:gsub("/(%d+)px%-", function(px)
-                if tonumber(px) < Html.PHOTO_WIDTH then return "/" .. Html.PHOTO_WIDTH .. "px-" end
-            end, 1)
+            src = src:gsub("/(%d+)px%-", "/" .. photo_width .. "px-", 1)
         end
         local file = tag:match('%sdata%-file="([^"]*)"')
         file = file and Html.decode_entities(file)

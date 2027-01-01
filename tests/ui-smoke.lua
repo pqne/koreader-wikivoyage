@@ -63,6 +63,30 @@ do
     bb:writePNG(outdir .. "/ui-about.png")
     print("ok   about:", viewer.text:match("^[^\n]*"))
 end
+-- the photo size (shown with photos on): fit this screen by default, tapping cycles through the sizes
+do
+    local function item(prefix)
+        for _i, it in ipairs(wv.menu.item_table) do
+            if it.text:sub(1, #prefix) == prefix then return it end
+        end
+    end
+    local photos_were_on = wv:withImages()
+    if not photos_were_on then item("Include photos").callback() end
+    local seen = { item("Photo size").text }
+    for _i = 1, 5 do
+        item("Photo size").callback()
+        seen[#seen + 1] = item("Photo size").text
+    end
+    local fit = "Photo size: fit this screen (" .. wv:photoWidth() .. " px)"
+    assert(seen[1] == fit and seen[2] == "Photo size: S (330 px)" and seen[3] == "Photo size: M (500 px)"
+        and seen[4] == "Photo size: L (960 px)" and seen[5] == "Photo size: XL (1280 px)" and seen[6] == fit,
+        "photo size cycles: " .. table.concat(seen, " | "))
+    wv.settings:saveSetting("photo_size", "huge")
+    assert(wv:photoSize() == "screen", "an unknown stored size counts as fit this screen")
+    wv.settings:delSetting("photo_size")
+    if not photos_were_on then item("Include photos").callback() end
+    print("ok   photo size:", table.concat(seen, " -> "))
+end
 
 local Download = require("wvdownload")
 local page = assert(Download.fetch_page("en", title, true))

@@ -33,6 +33,21 @@ msgstr ""
 msgid "Language: %1"
 msgstr ""
 
+msgid "S (%1 px)"
+msgstr ""
+
+msgid "M (%1 px)"
+msgstr ""
+
+msgid "L (%1 px)"
+msgstr ""
+
+msgid "XL (%1 px)"
+msgstr ""
+
+msgid "fit this screen (%1 px)"
+msgstr ""
+
 msgid "Save folder: %1"
 msgstr ""
 
@@ -418,6 +433,9 @@ msgstr ""
 msgid "fits this screen"
 msgstr ""
 
+msgid "%1 px"
+msgstr ""
+
 msgid "no limit"
 msgstr ""
 
@@ -434,6 +452,9 @@ msgid "Pages per download: %1"
 msgstr ""
 
 msgid "Cover shape: %1"
+msgstr ""
+
+msgid "Photo size: %1"
 msgstr ""
 
 msgid "Settings of “%1” differ from current settings (book → now):"

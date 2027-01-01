@@ -143,8 +143,20 @@ local img_html = Html.collect_images(table.concat({
         return "images/img" .. #reg_calls .. "." .. ext
     end,
 })
-eq(table.concat(reg_calls, " "), "https://thumb.x/a.jpg?utm=1&b=2|jpg|250x100 https://en.wikivoyage.org/img/b.png|png|300x200 https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/A.jpg/500px-A.jpg?utm=1|jpg|250x189 https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/B.jpg/960px-B.jpg|jpg|960x700", "collect_images registry calls")
+eq(table.concat(reg_calls, " "), "https://thumb.x/a.jpg?utm=1&b=2|jpg|250x100 https://en.wikivoyage.org/img/b.png|png|300x200 https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/A.jpg/500px-A.jpg?utm=1|jpg|250x189 https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/B.jpg/500px-B.jpg|jpg|960x700", "collect_images registry calls")
 has(img_html, '<img class="wvimg" src="images/img1.jpg" alt=""/>', "collect_images rewrites src, size comes from the CSS")
+do
+    local asked = {}
+    Html.collect_images('<img src="//upload.wikimedia.org/wikipedia/commons/thumb/4/47/B.jpg/500px-B.jpg" width="500" height="300"/>', "en", {
+        add = function(src, _, _, _, _, fallback) asked[#asked + 1] = src .. " " .. tostring(fallback); return "images/b.jpg" end,
+    }, 960)
+    eq(asked[1], "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/B.jpg/960px-B.jpg https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/B.jpg/500px-B.jpg",
+        "collect_images fetches the chosen width, the page's own size is the fallback")
+end
+-- the photo size that fits a screen: 600 px (Kindle) 500, 758 px (Paperwhite 1-3) 500, 1236 px (Paperwhite 5) 960, 1860 px (Scribe) 1280
+eq(table.concat({ Html.screen_photo_width(600), Html.screen_photo_width(758), Html.screen_photo_width(1236), Html.screen_photo_width(1860) }, " "),
+    "500 500 960 1280", "screen_photo_width")
+eq(Html.PHOTO_WIDTHS.m, Html.PHOTO_WIDTH, "M is the width of books made before there was a choice")
 local tall = Html.collect_images('<img src="//x/t.jpg" width="250" height="500"/>', "en", { add = function() return "images/t.jpg" end })
 has(tall, 'style="width: 68%"', "very tall photos are narrowed so their caption stays on the page")
 local medium = Html.collect_images('<img src="//x/t.jpg" width="333" height="500"/>', "en", { add = function() return "images/t.jpg" end })

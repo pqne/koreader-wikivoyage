@@ -102,8 +102,8 @@ local function fetch_children(lang, page, trap)
     return list, leads_to or {}
 end
 
--- Photo bytes | nil, reason | nil, nil, true when cancelled. Tries the 500 px thumbnail first and, if that fails, the size the
--- page itself shows (fallback).
+-- Photo bytes | nil, reason | nil, nil, true when cancelled. Tries the thumbnail in the chosen width first and, if that
+-- fails, the size the page itself shows (fallback).
 local function fetch_image(src, fallback, trap)
     return run_bytes(function()
         local body, err = Net.fetch_image(src)
@@ -511,15 +511,46 @@ end
 -- kinds or hand-picked titles), the answers to the questions and the limits, the pages as the wiki gave them (with their
 -- revision) and which photo came from which address.
 local BOOK_DATA = "wikivoyage/book.json"
-local BOOK_FORMAT = 1
+local BOOK_FORMAT = 1 -- can this version read the data at all (new fields do not change it)
+
+-- What a refresh redoes for a guide built with an older version of the plugin (the guide records its version). Raise one in
+-- the release whose changes need it (AGENTS.md, releases); a guide built with this version or later is left alone by it.
+local REBUILD_BEFORE = "0.12.0"        -- how books are made from their pages: cleaning, links, layout, book texts, contents, cover
+local REFETCH_PAGES_BEFORE = "0.11.0"  -- what a book stores from Wikivoyage: its pages are downloaded again
+local REFETCH_PHOTOS_BEFORE = "0.11.0" -- how photos are fetched (size, format): they are downloaded again
+Download.REBUILD_BEFORE, Download.REFETCH_PAGES_BEFORE, Download.REFETCH_PHOTOS_BEFORE = REBUILD_BEFORE, REFETCH_PAGES_BEFORE, REFETCH_PHOTOS_BEFORE
+
+-- Is version a ("v0.11.2" or "0.11.2") older than b?
+local function older(a, b)
+    local function parts(v)
+        local list = {}
+        for n in tostring(v):gmatch("%d+") do list[#list + 1] = tonumber(n) end
+        return list
+    end
+    local x, y = parts(a), parts(b)
+    for i = 1, math.max(#x, #y) do
+        local m, n = x[i] or 0, y[i] or 0
+        if m ~= n then return m < n end
+    end
+    return false
+end
+Download.older = older
+
+-- The version a guide was built with (guides of 0.11.0 did not record it).
+local function built_with(data)
+    return type(data.built) == "table" and data.built.plugin or "0.11.0"
+end
 Download.BOOK_DATA = BOOK_DATA
 
--- The settings that shape a book (the start screen's): photos on/off, the limits, the cover shape.
-local SETTING_KEYS = { "images", "max_photos_page", "max_photos_total", "max_pages", "cover_shape" } -- start screen order
+-- The settings that shape a book (the start screen's): photos on/off, the photo size, the limits, the cover shape.
+local SETTING_KEYS = { "images", "photo_width", "max_photos_page", "max_photos_total", "max_pages", "cover_shape" } -- start screen order
 
+-- The settings that shape a book, from download options or from the settings a book stored (also those of older books:
+-- their photos were Html.PHOTO_WIDTH wide). photo_width is false in a book without photos.
 local function settings_of(opts)
     return {
-        images = opts.images and true or false, max_pages = opts.max_pages or false, max_photos_page = opts.max_photos_page or false,
+        images = opts.images and true or false, photo_width = opts.images and (opts.photo_width or Html.PHOTO_WIDTH) or false,
+        max_pages = opts.max_pages or false, max_photos_page = opts.max_photos_page or false,
         max_photos_total = opts.max_photos_total or false, cover_shape = opts.cover_shape or "screen",
     }
 end
@@ -540,14 +571,15 @@ local function page_titles(bundle)
 end
 
 -- Would building this book give the same book as the one that is there (opts.built, from its book data)? Nothing was
--- downloaded, the page itself has the same revision, the pages are the same, and so are the plugin version and the
--- settings that shape the book. The photos come from the pages, so they cannot have changed either. (The cover is drawn for
--- the screen of the device: the same shape on another device is not detected as a change.)
+-- downloaded, the page itself has the same revision, the pages are the same, the book was built with a version that makes
+-- books the same way (REBUILD_BEFORE), and the settings that shape the book are the same. The photos come from the pages,
+-- so they cannot have changed either. (The cover is drawn for the screen of the device: the same shape on another device
+-- is not detected as a change.)
 local function book_unchanged(job)
     local built = job.opts.built
     if type(built) ~= "table" or job.pages_timed > 0 then return false end
-    if built.plugin ~= plugin_version() or built.root_revid ~= job.root.revid then return false end
-    if type(built.settings) ~= "table" or not same_settings(built.settings, settings_of(job.opts)) then return false end
+    if older(built.plugin, REBUILD_BEFORE) or built.root_revid ~= job.root.revid then return false end
+    if type(built.settings) ~= "table" or not same_settings(settings_of(built.settings), settings_of(job.opts)) then return false end
     local now = page_titles(job.bundle)
     if #now ~= #(built.pages or {}) then return false end
     for i, title in ipairs(now) do
@@ -670,7 +702,8 @@ end
 
 -- root: page table already fetched; groups: the further pages, as made by wvgroups ({ kind, label, desc, on_cover, titles },
 -- in book order; the label becomes a heading of the table of contents).
--- opts: lang, dir, tmp_dir (scratch files; default dir), images (bool), cover_shape ("screen" | "classic", kept in the book),
+-- opts: lang, dir, tmp_dir (scratch files; default dir), images (bool), photo_width (of the photos; default
+-- Html.PHOTO_WIDTH), cover_shape ("screen" | "classic", kept in the book),
 -- cover_ratio, max_pages, max_photos_page,
 -- max_photos_total, cache (what an earlier try fetched), progress (optional dialog, see wvprogress.lua), selection (how the
 -- pages were chosen: { recommended = true } | { kinds = set } | { titles = list }, stored for a refresh); for a refresh (see
@@ -738,7 +771,7 @@ function Download.run(root, groups, opts)
         release(job.trap)
     end
     for from, to in pairs(job.cache.redirects or {}) do job.bundle:add_alias(from, to) end
-    job.bundle:finalize({ images = opts.images })
+    job.bundle:finalize({ images = opts.images, photo_width = opts.photo_width })
     finish_share(job, shares.process)
     if not fetch_photos(job) then return nil end
     local path, err = build_book(job)
@@ -808,13 +841,14 @@ end
 function Download.setting_value(key, value)
     if key == "images" then return value and _("yes") or _("no") end
     if key == "cover_shape" then return value == "classic" and _("classic (2:3)") or _("fits this screen") end
+    if key == "photo_width" then return T(_("%1 px"), value) end
     return value and tostring(value) or _("no limit")
 end
 
 function Download.setting_line(key, value, text)
     local labels = {
         images = _("Include photos: %1"), max_photos_page = _("Photos per page: %1"), max_photos_total = _("Photos per book: %1"),
-        max_pages = _("Pages per download: %1"), cover_shape = _("Cover shape: %1"),
+        max_pages = _("Pages per download: %1"), cover_shape = _("Cover shape: %1"), photo_width = _("Photo size: %1"),
     }
     return T(labels[key], text or Download.setting_value(key, value))
 end
@@ -823,7 +857,8 @@ end
 local function settings_question(name, book, now)
     local lines = { T(_("Settings of “%1” differ from current settings (book → now):"), name) }
     for _i, key in ipairs(SETTING_KEYS) do
-        if book[key] ~= now[key] then
+        -- the photo size only matters when both have photos ("Include photos: yes → no" says the rest)
+        if book[key] ~= now[key] and (key ~= "photo_width" or (book[key] and now[key])) then
             lines[#lines + 1] = Download.setting_line(key, nil,
                 Download.setting_value(key, book[key]) .. " → " .. Download.setting_value(key, now[key]))
         end
@@ -834,8 +869,8 @@ end
 -- Refreshes a saved guide: makes the book a new download with the same choice would make (the page's groups are sorted
 -- again, so a new district comes in), with the same answers and limits and without questions; pages whose revision did
 -- not change and photos the old book has are taken from it, the rest is downloaded. Replaces the old file.
--- opts: progress, tmp_dir, current (the start screen's settings: images, max_pages, max_photos_page, max_photos_total,
--- cover_shape), screen_ratio (for a cover that fits the screen). When the book's settings differ from the current ones the
+-- opts: progress, tmp_dir, current (the start screen's settings: images, photo_width, max_pages, max_photos_page,
+-- max_photos_total, cover_shape), screen_ratio (for a cover that fits the screen). When the book's settings differ from the current ones the
 -- user chooses (Download.choose). Returns path, stats (with downloaded_pages, up_to_date) | nil, error | nil (cancelled).
 function Download.refresh(path, opts)
     local progress = opts.progress or TextProgress.new()
@@ -869,13 +904,17 @@ function Download.refresh(path, opts)
     release(opts.progress)
     if not current then return nil, leads_to end
     local cache = { pages = {}, images = {} }
+    local version = built_with(data)
+    local refetch_pages = older(version, REFETCH_PAGES_BEFORE)
     for title, stored in pairs(data.pages or {}) do
         local now = current[(leads_to or {})[title] or title] or current[stored.title]
-        if stored.revid and now == stored.revid then cache.pages[title] = stored end
+        if stored.revid and now == stored.revid and not refetch_pages then cache.pages[title] = stored end
     end
     -- the book's settings or the current ones: asked only when they differ
     local book = data.built and data.built.settings
-    if type(book) ~= "table" then -- books of 0.11.0 kept only some of them
+    if type(book) == "table" then
+        book = settings_of(book) -- books of 0.12.0 did not store the photo size
+    else -- books of 0.11.0 kept only some of them
         local limits = data.limits or {}
         book = settings_of({ images = data.images_on, max_pages = limits.max_pages, max_photos_page = limits.max_photos_page,
             max_photos_total = limits.max_photos_total })
@@ -892,9 +931,10 @@ function Download.refresh(path, opts)
         progress:resume()
     end
     if not progress:setLabel(_("Reading the photos of the guide…")) then return nil end
-    cache.images = read_book_photos(path, data.images)
+    if not older(version, REFETCH_PHOTOS_BEFORE) then cache.images = read_book_photos(path, data.images) end
     return Download.run(root, groups, {
         lang = lang, dir = path:match("^(.*)/[^/]*$") or ".", path = path, tmp_dir = opts.tmp_dir, images = used.images,
+        photo_width = used.photo_width or nil,
         cover_shape = used.cover_shape, cover_ratio = used.cover_shape == "screen" and opts.screen_ratio or nil,
         cache = cache, selection = selection, answers = answers,
         max_pages = used.max_pages or nil, max_photos_page = used.max_photos_page or nil, max_photos_total = used.max_photos_total or nil,

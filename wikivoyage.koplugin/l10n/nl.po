@@ -35,6 +35,21 @@ msgstr "Bladeren per continent"
 msgid "Language: %1"
 msgstr "Taal: %1"
 
+msgid "S (%1 px)"
+msgstr "S (%1 px)"
+
+msgid "M (%1 px)"
+msgstr "M (%1 px)"
+
+msgid "L (%1 px)"
+msgstr "L (%1 px)"
+
+msgid "XL (%1 px)"
+msgstr "XL (%1 px)"
+
+msgid "fit this screen (%1 px)"
+msgstr "passend bij dit scherm (%1 px)"
+
 msgid "Save folder: %1"
 msgstr "Opslagmap: %1"
 
@@ -420,6 +435,9 @@ msgstr "klassiek (2:3)"
 msgid "fits this screen"
 msgstr "passend bij dit scherm"
 
+msgid "%1 px"
+msgstr "%1 px"
+
 msgid "no limit"
 msgstr "geen limiet"
 
@@ -437,6 +455,9 @@ msgstr "Pagina's per download: %1"
 
 msgid "Cover shape: %1"
 msgstr "Vorm van de kaft: %1"
+
+msgid "Photo size: %1"
+msgstr "Fotoformaat: %1"
 
 msgid "Settings of “%1” differ from current settings (book → now):"
 msgstr "Instellingen van “%1” wijken af van de huidige (boek → nu):"

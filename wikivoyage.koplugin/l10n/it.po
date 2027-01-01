@@ -35,6 +35,21 @@ msgstr "Sfoglia per continente"
 msgid "Language: %1"
 msgstr "Lingua: %1"
 
+msgid "S (%1 px)"
+msgstr "S (%1 px)"
+
+msgid "M (%1 px)"
+msgstr "M (%1 px)"
+
+msgid "L (%1 px)"
+msgstr "L (%1 px)"
+
+msgid "XL (%1 px)"
+msgstr "XL (%1 px)"
+
+msgid "fit this screen (%1 px)"
+msgstr "adatto a questo schermo (%1 px)"
+
 msgid "Save folder: %1"
 msgstr "Cartella di salvataggio: %1"
 
@@ -420,6 +435,9 @@ msgstr "classica (2:3)"
 msgid "fits this screen"
 msgstr "adatta a questo schermo"
 
+msgid "%1 px"
+msgstr "%1 px"
+
 msgid "no limit"
 msgstr "nessun limite"
 
@@ -437,6 +455,9 @@ msgstr "Pagine per download: %1"
 
 msgid "Cover shape: %1"
 msgstr "Forma della copertina: %1"
+
+msgid "Photo size: %1"
+msgstr "Dimensione foto: %1"
 
 msgid "Settings of “%1” differ from current settings (book → now):"
 msgstr "Impostazioni di “%1” diverse da quelle attuali (libro → ora):"
