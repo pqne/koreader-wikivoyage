@@ -20,6 +20,9 @@ msgstr "Página de Wikivoyage (%1):\n%2"
 msgid "no limit"
 msgstr "sin límite"
 
+msgid "Cancel"
+msgstr "Cancelar"
+
 msgid "Search Wikivoyage…"
 msgstr "Buscar en Wikivoyage…"
 
@@ -62,17 +65,32 @@ msgstr "Carpeta de destino: %1"
 msgid "Show saved guides"
 msgstr "Mostrar guías guardadas"
 
+msgid "About"
+msgstr "Acerca de"
+
 msgid "Guides are saved as EPUB in %1"
 msgstr "Las guías se guardan como EPUB en %1"
+
+msgid "Wikivoyage for KOReader %1"
+msgstr "Wikivoyage para KOReader %1"
+
+msgid "Browse Wikivoyage and save travel guides as EPUB books that work without internet."
+msgstr "Explora Wikivoyage y guarda guías de viaje como libros EPUB que funcionan sin internet."
+
+msgid "Content: Wikivoyage, written by its contributors, under the Creative Commons license CC BY-SA 4.0. Every book lists its sources and licenses on its last page."
+msgstr "Contenido: Wikivoyage, escrito por sus colaboradores, bajo la licencia Creative Commons CC BY-SA 4.0. Cada libro indica sus fuentes y licencias en la última página."
+
+msgid "Plugin: free software under the GNU AGPL-3.0. Source code, releases and bug reports: %1"
+msgstr "Complemento: software libre bajo la GNU AGPL-3.0. Código fuente, versiones e informes de errores: %1"
+
+msgid "The plugin's texts follow KOReader's language: %1. The translations are first drafts; corrections are welcome."
+msgstr "Los textos del complemento siguen el idioma de KOReader: %1. Las traducciones son primeros borradores; las correcciones son bienvenidas."
 
 msgid "Other language code…"
 msgstr "Otro código de idioma…"
 
 msgid "Wikivoyage language code (e.g. sv, ru, zh)"
 msgstr "Código de idioma de Wikivoyage (p. ej. sv, ru, zh)"
-
-msgid "Cancel"
-msgstr "Cancelar"
 
 msgid "Wikivoyage language"
 msgstr "Idioma de Wikivoyage"
@@ -103,42 +121,6 @@ msgstr "Cargando %1…"
 
 msgid "Could not load “%1”:\n%2"
 msgstr "No se pudo cargar “%1”:\n%2"
-
-msgid "Go next"
-msgstr "Siguiente destino"
-
-msgid "places to go next"
-msgstr "siguientes destinos"
-
-msgid "More in %1"
-msgstr "Más en %1"
-
-msgid "other places in %1"
-msgstr "otros lugares en %1"
-
-msgid "Parent regions"
-msgstr "Regiones superiores"
-
-msgid "parent regions"
-msgstr "regiones superiores"
-
-msgid "Travel topics"
-msgstr "Temas de viaje"
-
-msgid "travel topics"
-msgstr "temas de viaje"
-
-msgid "Further reading"
-msgstr "Lecturas adicionales"
-
-msgid "further reading"
-msgstr "lecturas adicionales"
-
-msgid "Related pages"
-msgstr "Páginas relacionadas"
-
-msgid "related pages"
-msgstr "páginas relacionadas"
 
 msgid "Recommended for a city"
 msgstr "Recomendado para una ciudad"
@@ -268,38 +250,11 @@ msgstr "Cerrar"
 msgid "Delete"
 msgstr "Eliminar"
 
-msgid "Districts"
-msgstr "Distritos"
-
-msgid "districts"
-msgstr "distritos"
-
-msgid "Places"
-msgstr "Lugares"
-
-msgid "places"
-msgstr "lugares"
-
-msgid "Regions"
-msgstr "Regiones"
-
-msgid "regions"
-msgstr "regiones"
-
-msgid "Countries"
-msgstr "Países"
-
-msgid "countries"
-msgstr "países"
-
-msgid "Parts of %1"
-msgstr "Partes de %1"
-
-msgid "districts and parts"
-msgstr "distritos y partes"
-
 msgid "Unknown error"
 msgstr "Error desconocido"
+
+msgid "%1 and %2"
+msgstr "%1 y %2"
 
 msgid "English"
 msgstr "inglés"
@@ -330,54 +285,6 @@ msgstr "sueco"
 
 msgid "Russian"
 msgstr "ruso"
-
-msgid "%1 and %2"
-msgstr "%1 y %2"
-
-msgid "Page %1 / %2: %3"
-msgstr "Página %1 / %2: %3"
-
-msgid "Looking for parts of %1…"
-msgstr "Buscando partes de %1…"
-
-msgid "The parts have %1 parts of their own (for example %2: %3, …).\n\nAdd them to the book?"
-msgstr "Las partes tienen %1 partes propias (por ejemplo %2: %3, …).\n\n¿Añadirlas al libro?"
-
-msgid "Skip"
-msgstr "Omitir"
-
-msgid "Your limit of %1 pages leaves room for %2 of them."
-msgstr "Tu límite de %1 páginas deja espacio para %2 de ellas."
-
-msgid "Add %1 (within the limit)"
-msgstr "Añadir %1 (dentro del límite)"
-
-msgid "Add all %1"
-msgstr "Añadir las %1"
-
-msgid "Add %1"
-msgstr "Añadir %1"
-
-msgid "Processing pages…"
-msgstr "Procesando páginas…"
-
-msgid "This book has %1 photos, but your limits (%2 per page, %3 per book) allow %4.\n\nDownload all %1 photos? The limits can be changed on the Wikivoyage start screen."
-msgstr "Este libro tiene %1 fotos, pero tus límites (%2 por página, %3 por libro) permiten %4.\n\n¿Descargar las %1 fotos? Los límites se pueden cambiar en la pantalla de inicio de Wikivoyage."
-
-msgid "Download interrupted.\nCreate the book without the remaining photos?"
-msgstr "Descarga interrumpida.\n¿Crear el libro sin las fotos restantes?"
-
-msgid "Create"
-msgstr "Crear"
-
-msgid "Photo %1 / %2"
-msgstr "Foto %1 / %2"
-
-msgid "Creating cover…"
-msgstr "Creando la portada…"
-
-msgid "Building EPUB…"
-msgstr "Creando el EPUB…"
 
 msgid "Wikivoyage Travel Guide for %1, including %2. Downloaded %3."
 msgstr "Guía de viaje de Wikivoyage para %1, con %2. Descargada el %3."
@@ -429,8 +336,146 @@ msgstr "Cada foto tiene su propia licencia (casi siempre CC BY-SA, CC BY o domin
 msgid "Made with the Wikivoyage plugin for KOReader (AGPL-3.0)."
 msgstr "Creado con el complemento Wikivoyage para KOReader (AGPL-3.0)."
 
+msgid "Page %1 / %2: %3"
+msgstr "Página %1 / %2: %3"
+
+msgid "Looking for parts of %1…"
+msgstr "Buscando partes de %1…"
+
+msgid "The parts have %1 parts of their own (for example %2: %3, …).\n\nAdd them to the book?"
+msgstr "Las partes tienen %1 partes propias (por ejemplo %2: %3, …).\n\n¿Añadirlas al libro?"
+
+msgid "Skip"
+msgstr "Omitir"
+
+msgid "Your limit of %1 pages leaves room for %2 of them."
+msgstr "Tu límite de %1 páginas deja espacio para %2 de ellas."
+
+msgid "Add %1 (within the limit)"
+msgstr "Añadir %1 (dentro del límite)"
+
+msgid "Add all %1"
+msgstr "Añadir las %1"
+
+msgid "Add %1"
+msgstr "Añadir %1"
+
+msgid "%1 per page"
+msgstr "%1 por página"
+
+msgid "%1 per book"
+msgstr "%1 por libro"
+
+msgid "This book has %1 photos, but your photo limit (%2) allows %3.\n\nDownload all %1 photos? The limits can be changed on the Wikivoyage start screen."
+msgstr "Este libro tiene %1 fotos, pero tu límite de fotos (%2) permite %3.\n\n¿Descargar las %1 fotos? Los límites se pueden cambiar en la pantalla de inicio de Wikivoyage."
+
+msgid "Download interrupted.\nCreate the book without the remaining photos?"
+msgstr "Descarga interrumpida.\n¿Crear el libro sin las fotos restantes?"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "Photo %1 / %2"
+msgstr "Foto %1 / %2"
+
+msgid "Creating cover…"
+msgstr "Creando la portada…"
+
+msgid "Building EPUB…"
+msgstr "Creando el EPUB…"
+
+msgid "Travel guide"
+msgstr "Guía de viaje"
+
 msgid "Done"
 msgstr "Listo"
+
+msgid "Processing pages…"
+msgstr "Procesando páginas…"
+
+msgid "City"
+msgstr "Ciudad"
+
+msgid "Region"
+msgstr "Región"
+
+msgid "Country"
+msgstr "País"
+
+msgid "Continent"
+msgstr "Continente"
+
+msgid "District"
+msgstr "Distrito"
+
+msgid "Travel topic"
+msgstr "Tema de viaje"
+
+msgid "Districts"
+msgstr "Distritos"
+
+msgid "districts"
+msgstr "distritos"
+
+msgid "Places"
+msgstr "Lugares"
+
+msgid "places"
+msgstr "lugares"
+
+msgid "Regions"
+msgstr "Regiones"
+
+msgid "regions"
+msgstr "regiones"
+
+msgid "Countries"
+msgstr "Países"
+
+msgid "countries"
+msgstr "países"
+
+msgid "Parts of %1"
+msgstr "Partes de %1"
+
+msgid "districts and parts"
+msgstr "distritos y partes"
+
+msgid "Go next"
+msgstr "Siguiente destino"
+
+msgid "places to go next"
+msgstr "siguientes destinos"
+
+msgid "More in %1"
+msgstr "Más en %1"
+
+msgid "other places in %1"
+msgstr "otros lugares en %1"
+
+msgid "Parent regions"
+msgstr "Regiones superiores"
+
+msgid "parent regions"
+msgstr "regiones superiores"
+
+msgid "Travel topics"
+msgstr "Temas de viaje"
+
+msgid "travel topics"
+msgstr "temas de viaje"
+
+msgid "Further reading"
+msgstr "Lecturas adicionales"
+
+msgid "further reading"
+msgstr "lecturas adicionales"
+
+msgid "Related pages"
+msgstr "Páginas relacionadas"
+
+msgid "related pages"
+msgstr "páginas relacionadas"
 
 msgid "Stopping…"
 msgstr "Deteniendo…"

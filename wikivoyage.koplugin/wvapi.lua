@@ -10,6 +10,18 @@ local function urlencode(s)
     return (tostring(s):gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end))
 end
 
+-- The pages of a query response (a table keyed by page id), or nil.
+local function query_pages(t)
+    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
+    if type(pages) == "table" then return pages end
+end
+
+-- The message of an API error response ("missingtitle: The page you specified doesn't exist."), or nil.
+local function api_error(t)
+    if type(t) ~= "table" then return "Unexpected response" end
+    if type(t.error) == "table" then return tostring(t.error.info or t.error.code or "API error") end
+end
+
 function Api.build_url(lang, params)
     local parts = {}
     for _, kv in ipairs(params) do
@@ -23,19 +35,10 @@ function Api.page_url(lang, title)
         { "action", "parse" },
         { "format", "json" },
         { "redirects", "1" },
-        { "prop", "text|tocdata|displaytitle|revid|links|properties|categories" },
+        { "prop", "text|revid|links|properties|categories|langlinks" },
         { "disablelimitreport", "1" },
         { "disableeditsection", "1" },
         { "page", title },
-    })
-end
-
--- Title of a page id (the "geocrumb-is-in" property points at the parent region).
-function Api.parent_url(lang, pageid)
-    return Api.build_url(lang, {
-        { "action", "query" },
-        { "format", "json" },
-        { "pageids", tostring(pageid) },
     })
 end
 
@@ -45,19 +48,23 @@ function Api.ancestor_url(lang, pageid)
         { "action", "query" },
         { "format", "json" },
         { "pageids", tostring(pageid) },
-        { "prop", "pageprops|categories" },
+        { "prop", "pageprops|categories|langlinks" },
         { "ppprop", "geocrumb-is-in" },
         { "clcategories", "Category:Continent articles|Category:Country articles" },
+        { "lllang", "en" },
     })
 end
 
 function Api.parse_ancestor(t)
-    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
-    if type(pages) ~= "table" then return nil end
+    local pages = query_pages(t)
+    if not pages then return nil end
     for _, p in pairs(pages) do
         if type(p) == "table" and type(p.title) == "string" then
             local up = type(p.pageprops) == "table" and tonumber(p.pageprops["geocrumb-is-in"]) or nil
             local a = { title = Html.normalize_title(p.title), parent_id = up, continent = false, country = false }
+            for _i, l in ipairs(type(p.langlinks) == "table" and p.langlinks or {}) do
+                if type(l) == "table" and l.lang == "en" and type(l["*"]) == "string" then a.en_title = Html.normalize_title(l["*"]) end
+            end
             for _i, c in ipairs(type(p.categories) == "table" and p.categories or {}) do
                 local name = type(c) == "table" and type(c.title) == "string" and c.title:lower() or ""
                 if name:find("continent articles", 1, true) then a.continent = true end
@@ -79,14 +86,6 @@ function Api.members_url(lang, category_title)
         { "cmtype", "page" },
         { "cmlimit", "200" },
     })
-end
-
-function Api.parse_parent_title(t)
-    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
-    if type(pages) ~= "table" then return nil end
-    for _, p in pairs(pages) do
-        if type(p) == "table" and type(p.title) == "string" then return Html.normalize_title(p.title) end
-    end
 end
 
 function Api.parse_members(t)
@@ -114,8 +113,8 @@ function Api.lead_url(lang, title, width)
 end
 
 function Api.parse_lead(t)
-    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
-    if type(pages) ~= "table" then return nil end
+    local pages = query_pages(t)
+    if not pages then return nil end
     for _, p in pairs(pages) do
         if type(p) == "table" and type(p.thumbnail) == "table" and type(p.thumbnail.source) == "string" then
             return p.thumbnail.source
@@ -163,8 +162,8 @@ end
 -- Titles from the response whose parent is parent_id, as a set.
 function Api.parse_children(t, parent_id)
     local set = {}
-    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
-    if type(pages) ~= "table" then return set end
+    local pages = query_pages(t)
+    if not pages then return set end
     for _, p in pairs(pages) do
         if type(p) == "table" and type(p.title) == "string" and type(p.pageprops) == "table" then
             if tonumber(p.pageprops["geocrumb-is-in"]) == tonumber(parent_id) then
@@ -175,8 +174,8 @@ function Api.parse_children(t, parent_id)
     return set
 end
 
--- Which of these articles are travel topics or itineraries (English Wikivoyage categories; other languages name them
--- differently and simply return nothing)?
+-- Which of these articles are travel topics or itineraries (English Wikivoyage categories: ask the English edition, with
+-- the English titles, see Net.fetch_topics)?
 function Api.topics_url(lang, titles)
     return Api.build_url(lang, {
         { "action", "query" },
@@ -191,14 +190,67 @@ end
 -- Titles from the response that have at least one of the requested categories, as a set.
 function Api.parse_topics(t)
     local set = {}
-    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
-    if type(pages) ~= "table" then return set end
+    local pages = query_pages(t)
+    if not pages then return set end
     for _, p in pairs(pages) do
         if type(p) == "table" and type(p.title) == "string" and type(p.categories) == "table" and #p.categories > 0 then
             set[Html.normalize_title(p.title)] = true
         end
     end
     return set
+end
+
+-- The time of these revisions (the revision ids of the pages of a book).
+function Api.revisions_url(lang, revids)
+    local ids = {}
+    for i, id in ipairs(revids) do ids[i] = tostring(id) end
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "prop", "revisions" },
+        { "rvprop", "timestamp" },
+        { "revids", table.concat(ids, "|") },
+    })
+end
+
+-- The newest revision time of the response ("2026-12-30T14:02:11Z"), or nil.
+function Api.parse_newest_revision(t)
+    local newest
+    for _, p in pairs(query_pages(t) or {}) do
+        for _i, r in ipairs(type(p) == "table" and type(p.revisions) == "table" and p.revisions or {}) do
+            if type(r) == "table" and type(r.timestamp) == "string" and (not newest or r.timestamp > newest) then newest = r.timestamp end
+        end
+    end
+    return newest
+end
+
+-- The titles of these articles on the English Wikivoyage (language links).
+function Api.en_titles_url(lang, titles)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "prop", "langlinks" },
+        { "lllang", "en" },
+        { "lllimit", "500" },
+        { "titles", table.concat(titles, "|") },
+    })
+end
+
+-- { title = English title } for the articles of the response that have one.
+function Api.parse_en_titles(t)
+    local map = {}
+    local pages = query_pages(t)
+    if not pages then return map end
+    for _, p in pairs(pages) do
+        if type(p) == "table" and type(p.title) == "string" and type(p.langlinks) == "table" then
+            for _i, l in ipairs(p.langlinks) do
+                if type(l) == "table" and l.lang == "en" and type(l["*"]) == "string" then
+                    map[Html.normalize_title(p.title)] = Html.normalize_title(l["*"])
+                end
+            end
+        end
+    end
+    return map
 end
 
 -- All categories of these articles (to tell the kinds of travel topic apart).
@@ -215,8 +267,8 @@ end
 -- { title = { category names (without the namespace) } }
 function Api.parse_categories(t)
     local by_title = {}
-    local pages = type(t) == "table" and type(t.query) == "table" and t.query.pages
-    if type(pages) ~= "table" then return by_title end
+    local pages = query_pages(t)
+    if not pages then return by_title end
     for _, p in pairs(pages) do
         if type(p) == "table" and type(p.title) == "string" then
             local list = {}
@@ -262,10 +314,8 @@ local function plain(s)
 end
 
 function Api.parse_page(t)
-    if type(t) ~= "table" then return nil, "Unexpected response" end
-    if type(t.error) == "table" then
-        return nil, tostring(t.error.info or t.error.code or "API error")
-    end
+    local err = api_error(t)
+    if err then return nil, err end
     local p = t.parse
     if type(p) ~= "table" then return nil, "Unexpected response" end
     local text = p.text
@@ -277,31 +327,21 @@ function Api.parse_page(t)
         pageid = tonumber(p.pageid),
         revid = tonumber(p.revid),
         html = text,
-        sections = {},
         articles = {},
         redirects = {},
     }
-    page.displaytitle = type(p.displaytitle) == "string" and plain(p.displaytitle) or page.title
-    if page.displaytitle == "" then page.displaytitle = page.title end
-
-    if type(p.tocdata) == "table" and type(p.tocdata.sections) == "table" then
-        for _, s in ipairs(p.tocdata.sections) do
-            if type(s) == "table" and type(s.anchor) == "string" and tonumber(s.tocLevel) then
-                page.sections[#page.sections + 1] = {
-                    level = tonumber(s.tocLevel),
-                    number = tostring(s.number or ""),
-                    line = plain(s.line),
-                    anchor = s.anchor,
-                }
-            end
-        end
-    end
     page.categories = {}
     if type(p.categories) == "table" then
         for _, c in ipairs(p.categories) do
             if type(c) == "table" and type(c["*"]) == "string" then
                 page.categories[#page.categories + 1] = Html.normalize_title(c["*"])
             end
+        end
+    end
+    -- the same article on the English Wikivoyage: its categories tell the kind of page for every edition
+    if type(p.langlinks) == "table" then
+        for _, l in ipairs(p.langlinks) do
+            if type(l) == "table" and l.lang == "en" and type(l["*"]) == "string" then page.en_title = Html.normalize_title(l["*"]) end
         end
     end
     if type(p.properties) == "table" then
@@ -329,10 +369,8 @@ function Api.parse_page(t)
 end
 
 function Api.parse_search(t)
-    if type(t) ~= "table" then return nil, "Unexpected response" end
-    if type(t.error) == "table" then
-        return nil, tostring(t.error.info or t.error.code or "API error")
-    end
+    local err = api_error(t)
+    if err then return nil, err end
     local list = {}
     local q = type(t.query) == "table" and t.query.search
     if type(q) == "table" then

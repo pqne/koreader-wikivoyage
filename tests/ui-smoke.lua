@@ -39,6 +39,20 @@ end
 wv:showHome()
 assert(wv.menu, "menu created")
 shot("1-home")
+-- the About entry (last on the start screen): version, licenses, project page
+do
+    local about = wv.menu.item_table[#wv.menu.item_table]
+    assert(about.text == "About", "About is the last entry of the start screen")
+    about.callback()
+    local viewer = shown[#shown]
+    assert(viewer.text:find("Wikivoyage for KOReader v%d") and viewer.text:find("AGPL", 1, true) and viewer.text:find("CC BY-SA", 1, true),
+        "About shows the version and the licenses")
+    local bb = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Blitbuffer.TYPE_BBRGB32)
+    bb:fill(Blitbuffer.COLOR_WHITE)
+    viewer:paintTo(bb, 0, 0)
+    bb:writePNG(outdir .. "/ui-about.png")
+    print("ok   about:", viewer.text:match("^[^\n]*"))
+end
 
 local Download = require("wvdownload")
 local page = assert(Download.fetch_page("en", title, true))
@@ -47,11 +61,9 @@ assert(os.getenv("WV_LANG") or wv.menu.item_table[1].text:find("Recommended", 1,
 print("ok   recommended entry:", wv.menu.item_table[1].text, wv.menu.item_table[1].mandatory)
 shot("2-page")
 
-local sub, go_next, region, other = Download.candidates(page, "en")
-local groups = {
-    { label = "Parts", titles = sub }, { label = "Around", titles = go_next },
-    { label = "Region", titles = region }, { label = "Other", titles = other },
-}
+local Groups = require("wvgroups")
+local groups = Groups.build(page, "en")
+local sub = Groups.titles(Groups.of_kinds(groups, { parts = true }))
 local state = { selected = {} }
 for _, t in ipairs(sub) do state.selected[t] = true end
 wv:showView(function() wv:viewChoose(page, groups, state) end)
@@ -99,6 +111,19 @@ pg:cancel()
 assert(pg:isCancelled(), "cancel sets the flag")
 pg:resume()
 assert(not pg:isCancelled(), "resume clears the flag")
+-- a question during the download: closing it without a button (a tap outside) is the first option, and counts once
+do
+    local result
+    local co = coroutine.create(function() result = Download.choose("Question?", { { "Skip", "skip" }, { "Add", "add" } }) end)
+    coroutine.resume(co)
+    local dialog = shown[#shown]
+    assert(dialog.tap_close_callback, "the question can be closed without a button")
+    dialog.tap_close_callback()
+    assert(result == "skip", "closing the question means the first option (" .. tostring(result) .. ")")
+    dialog.tap_close_callback() -- a second close must not resume the (finished) download again
+    assert(coroutine.status(co) == "dead", "the download went on once")
+    print("ok   a closed question continues the download with the first option")
+end
 -- the prompt when a selection is over the page limit, and the start screen with the limits together
 do
     wv.settings:saveSetting("max_pages", 20)

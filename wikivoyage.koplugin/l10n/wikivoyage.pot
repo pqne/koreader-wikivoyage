@@ -1,4 +1,4 @@
-# Translation of the Wikivoyage plugin for KOReader.
+# Template of the translations of the Wikivoyage plugin for KOReader (scripts/l10n.lua update).
 # Same license as the plugin (AGPL-3.0).
 msgid ""
 msgstr ""
@@ -16,6 +16,9 @@ msgid "Wikivoyage %1 page:\n%2"
 msgstr ""
 
 msgid "no limit"
+msgstr ""
+
+msgid "Cancel"
 msgstr ""
 
 msgid "Search Wikivoyage…"
@@ -60,16 +63,31 @@ msgstr ""
 msgid "Show saved guides"
 msgstr ""
 
+msgid "About"
+msgstr ""
+
 msgid "Guides are saved as EPUB in %1"
+msgstr ""
+
+msgid "Wikivoyage for KOReader %1"
+msgstr ""
+
+msgid "Browse Wikivoyage and save travel guides as EPUB books that work without internet."
+msgstr ""
+
+msgid "Content: Wikivoyage, written by its contributors, under the Creative Commons license CC BY-SA 4.0. Every book lists its sources and licenses on its last page."
+msgstr ""
+
+msgid "Plugin: free software under the GNU AGPL-3.0. Source code, releases and bug reports: %1"
+msgstr ""
+
+msgid "The plugin's texts follow KOReader's language: %1. The translations are first drafts; corrections are welcome."
 msgstr ""
 
 msgid "Other language code…"
 msgstr ""
 
 msgid "Wikivoyage language code (e.g. sv, ru, zh)"
-msgstr ""
-
-msgid "Cancel"
 msgstr ""
 
 msgid "Wikivoyage language"
@@ -100,42 +118,6 @@ msgid "Loading %1…"
 msgstr ""
 
 msgid "Could not load “%1”:\n%2"
-msgstr ""
-
-msgid "Go next"
-msgstr ""
-
-msgid "places to go next"
-msgstr ""
-
-msgid "More in %1"
-msgstr ""
-
-msgid "other places in %1"
-msgstr ""
-
-msgid "Parent regions"
-msgstr ""
-
-msgid "parent regions"
-msgstr ""
-
-msgid "Travel topics"
-msgstr ""
-
-msgid "travel topics"
-msgstr ""
-
-msgid "Further reading"
-msgstr ""
-
-msgid "further reading"
-msgstr ""
-
-msgid "Related pages"
-msgstr ""
-
-msgid "related pages"
 msgstr ""
 
 msgid "Recommended for a city"
@@ -266,37 +248,10 @@ msgstr ""
 msgid "Delete"
 msgstr ""
 
-msgid "Districts"
-msgstr ""
-
-msgid "districts"
-msgstr ""
-
-msgid "Places"
-msgstr ""
-
-msgid "places"
-msgstr ""
-
-msgid "Regions"
-msgstr ""
-
-msgid "regions"
-msgstr ""
-
-msgid "Countries"
-msgstr ""
-
-msgid "countries"
-msgstr ""
-
-msgid "Parts of %1"
-msgstr ""
-
-msgid "districts and parts"
-msgstr ""
-
 msgid "Unknown error"
+msgstr ""
+
+msgid "%1 and %2"
 msgstr ""
 
 msgid "English"
@@ -327,54 +282,6 @@ msgid "Swedish"
 msgstr ""
 
 msgid "Russian"
-msgstr ""
-
-msgid "%1 and %2"
-msgstr ""
-
-msgid "Page %1 / %2: %3"
-msgstr ""
-
-msgid "Looking for parts of %1…"
-msgstr ""
-
-msgid "The parts have %1 parts of their own (for example %2: %3, …).\n\nAdd them to the book?"
-msgstr ""
-
-msgid "Skip"
-msgstr ""
-
-msgid "Your limit of %1 pages leaves room for %2 of them."
-msgstr ""
-
-msgid "Add %1 (within the limit)"
-msgstr ""
-
-msgid "Add all %1"
-msgstr ""
-
-msgid "Add %1"
-msgstr ""
-
-msgid "Processing pages…"
-msgstr ""
-
-msgid "This book has %1 photos, but your limits (%2 per page, %3 per book) allow %4.\n\nDownload all %1 photos? The limits can be changed on the Wikivoyage start screen."
-msgstr ""
-
-msgid "Download interrupted.\nCreate the book without the remaining photos?"
-msgstr ""
-
-msgid "Create"
-msgstr ""
-
-msgid "Photo %1 / %2"
-msgstr ""
-
-msgid "Creating cover…"
-msgstr ""
-
-msgid "Building EPUB…"
 msgstr ""
 
 msgid "Wikivoyage Travel Guide for %1, including %2. Downloaded %3."
@@ -427,7 +334,145 @@ msgstr ""
 msgid "Made with the Wikivoyage plugin for KOReader (AGPL-3.0)."
 msgstr ""
 
+msgid "Page %1 / %2: %3"
+msgstr ""
+
+msgid "Looking for parts of %1…"
+msgstr ""
+
+msgid "The parts have %1 parts of their own (for example %2: %3, …).\n\nAdd them to the book?"
+msgstr ""
+
+msgid "Skip"
+msgstr ""
+
+msgid "Your limit of %1 pages leaves room for %2 of them."
+msgstr ""
+
+msgid "Add %1 (within the limit)"
+msgstr ""
+
+msgid "Add all %1"
+msgstr ""
+
+msgid "Add %1"
+msgstr ""
+
+msgid "%1 per page"
+msgstr ""
+
+msgid "%1 per book"
+msgstr ""
+
+msgid "This book has %1 photos, but your photo limit (%2) allows %3.\n\nDownload all %1 photos? The limits can be changed on the Wikivoyage start screen."
+msgstr ""
+
+msgid "Download interrupted.\nCreate the book without the remaining photos?"
+msgstr ""
+
+msgid "Create"
+msgstr ""
+
+msgid "Photo %1 / %2"
+msgstr ""
+
+msgid "Creating cover…"
+msgstr ""
+
+msgid "Building EPUB…"
+msgstr ""
+
+msgid "Travel guide"
+msgstr ""
+
 msgid "Done"
+msgstr ""
+
+msgid "Processing pages…"
+msgstr ""
+
+msgid "City"
+msgstr ""
+
+msgid "Region"
+msgstr ""
+
+msgid "Country"
+msgstr ""
+
+msgid "Continent"
+msgstr ""
+
+msgid "District"
+msgstr ""
+
+msgid "Travel topic"
+msgstr ""
+
+msgid "Districts"
+msgstr ""
+
+msgid "districts"
+msgstr ""
+
+msgid "Places"
+msgstr ""
+
+msgid "places"
+msgstr ""
+
+msgid "Regions"
+msgstr ""
+
+msgid "regions"
+msgstr ""
+
+msgid "Countries"
+msgstr ""
+
+msgid "countries"
+msgstr ""
+
+msgid "Parts of %1"
+msgstr ""
+
+msgid "districts and parts"
+msgstr ""
+
+msgid "Go next"
+msgstr ""
+
+msgid "places to go next"
+msgstr ""
+
+msgid "More in %1"
+msgstr ""
+
+msgid "other places in %1"
+msgstr ""
+
+msgid "Parent regions"
+msgstr ""
+
+msgid "parent regions"
+msgstr ""
+
+msgid "Travel topics"
+msgstr ""
+
+msgid "travel topics"
+msgstr ""
+
+msgid "Further reading"
+msgstr ""
+
+msgid "further reading"
+msgstr ""
+
+msgid "Related pages"
+msgstr ""
+
+msgid "related pages"
 msgstr ""
 
 msgid "Stopping…"

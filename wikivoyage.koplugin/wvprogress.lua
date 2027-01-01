@@ -119,10 +119,10 @@ function Progress:fraction()
     return fraction(self)
 end
 
-function Progress:redraw(force)
+function Progress:redraw()
     self.bar:setPercentage(fraction(self))
     local now = time.to_s(time.now())
-    if not force and now - self._last_redraw < self.redraw_interval then return end
+    if now - self._last_redraw < self.redraw_interval then return end
     self._last_redraw = now
     UIManager:setDirty(self, "fast", self.frame.dimen)
 end

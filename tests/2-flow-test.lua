@@ -46,7 +46,10 @@ step(25, "page view", function()
     assert(plugin.menu, "menu open")
     local items = plugin.menu.item_table
     logger.info("FLOWTEST page view items", #items, items[1].text)
-    items[1].callback() -- Save this page as EPUB (single page, no confirm)
+    -- the page alone ("Save this page only" / "Save this page as EPUB"): a single page, no confirmation
+    for _, item in ipairs(items) do
+        if item.text:find("Save this page", 1, true) then item.callback() break end
+    end
 end)
 
 step(26.5, "progress while downloading", function()
@@ -69,7 +72,7 @@ step(52, "close the saved dialog and start a bigger download", function()
     if top and top.cancel_callback or top and top.ok_callback then UIManager:close(top) end
     Trapper:wrap(function()
         local page = Download.fetch_page("en", "Frankfurt")
-        local _, _, _, other = Download.candidates(page, "en")
+        local other = require("wvgroups").candidates(page, "en").related
         local titles = {}
         for i = 1, math.min(25, #other) do titles[i] = other[i] end
         plugin:runDownload(page, { { label = "Other", titles = titles } })

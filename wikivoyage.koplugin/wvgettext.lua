@@ -14,6 +14,17 @@ end
 
 local M = {}
 
+-- KOReader's template function ("%1 and %2"); a plain one for the unit tests.
+local ok_util, ffiutil = pcall(require, "ffi/util")
+if ok_util and type(ffiutil) == "table" and ffiutil.template then
+    M.template = ffiutil.template
+else
+    M.template = function(text, ...)
+        local args = { ... }
+        return (text:gsub("%%(%d)", function(i) return tostring(args[tonumber(i)]) end))
+    end
+end
+
 local function unescape(s)
     return (s:gsub("\\(.)", function(c)
         if c == "n" then return "\n" end

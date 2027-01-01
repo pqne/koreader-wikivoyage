@@ -3,6 +3,7 @@ local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
 local Download = require("wvdownload")
+local Groups = require("wvgroups")
 local Html = require("wvhtml")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
@@ -24,10 +25,17 @@ local LANGUAGES = {
     { "it", "Italiano" }, { "pl", "Polski" }, { "pt", "Português" }, { "nl", "Nederlands" },
 }
 
--- Top-level region pages, where the wiki's own hierarchy starts (Continent -> country -> region -> city).
+-- The continents of each edition (their page titles), where the wiki's own hierarchy starts (continent -> country -> region
+-- -> city). Other editions: no "Browse by continent".
 local REGIONS = {
     en = { "Africa", "Antarctica", "Asia", "Europe", "North America", "Oceania", "South America" },
-    de = { "Afrika", "Antarktis", "Asien", "Europa", "Nordamerika", "Ozeanien", "Südamerika" },
+    de = { "Afrika", "Antarktis", "Asien", "Europa", "Nordamerika", "Ozeanien und Australien", "Südamerika" },
+    es = { "África", "Antártida", "Asia", "Europa", "Norteamérica", "Oceanía", "Sudamérica" },
+    fr = { "Afrique", "Antarctique", "Asie", "Europe", "Amérique du Nord", "Océanie", "Amérique du Sud" },
+    it = { "Africa", "Antartide", "Asia", "Europa", "America del Nord", "Oceania", "America del Sud" },
+    pl = { "Afryka", "Antarktyda", "Azja", "Europa", "Ameryka Północna", "Australia i Oceania", "Ameryka Południowa" },
+    pt = { "África", "Antártida", "Ásia", "Europa", "América do Norte", "Oceania", "América do Sul" },
+    nl = { "Afrika", "Antarctica", "Azië", "Europa", "Noord-Amerika", "Oceanië", "Zuid-Amerika" },
 }
 
 -- 0 = no limit (the default: a limit only exists once the user sets one)
@@ -89,7 +97,7 @@ function Wikivoyage:init()
                     UIManager:close(this.external_link_dialog)
                     local lang, title = Html.parse_wiki_url(link_url)
                     if lang then
-                        self.lang = lang
+                        self:setLang(lang)
                         UIManager:nextTick(function() self:openPage(title) end)
                     end
                 end,
@@ -165,6 +173,13 @@ function Wikivoyage:withImages()
     return self.settings:isTrue("images")
 end
 
+-- Saves a setting and shows the start screen again with it.
+function Wikivoyage:changeSetting(key, value)
+    self.settings:saveSetting(key, value)
+    self.settings:flush()
+    self:viewHome()
+end
+
 function Wikivoyage:setLang(lang)
     lang = lang:lower():gsub("%s", "")
     if not lang:match("^[%a%-]+$") then return end
@@ -183,8 +198,8 @@ function Wikivoyage:closeMenu()
     self.current_view = nil
 end
 
--- view = function(menu_api) that calls self:setItems(title, items, subtitle, select_number).
--- push = true remembers the current view for the return arrow.
+-- view = function() that calls self:setItems(title, items, subtitle, select_number). The view shown before is remembered for
+-- the return arrow, unless this is the return itself (is_return).
 function Wikivoyage:showView(view, is_return)
     if not self.menu then
         self.menu = WVMenu:new{
@@ -207,6 +222,29 @@ end
 function Wikivoyage:setItems(title, items, subtitle, select_number)
     if not self.menu then return end
     self.menu:switchItemTable(title, items, select_number, nil, subtitle or "")
+end
+
+-- A text input with Cancel and an OK button (ok_text); on_ok(text) after it is closed.
+function Wikivoyage:askText(title, text, ok_text, on_ok)
+    local input
+    input = InputDialog:new{
+        title = title,
+        input = text,
+        buttons = {{
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(input) end },
+            {
+                text = ok_text,
+                is_enter_default = true,
+                callback = function()
+                    local value = input:getInputText()
+                    UIManager:close(input)
+                    on_ok(value)
+                end,
+            },
+        }},
+    }
+    UIManager:show(input)
+    input:onShowKeyboard()
 end
 
 function Wikivoyage:showError(text)
@@ -249,45 +287,25 @@ function Wikivoyage:viewHome()
     })
     table.insert(items, {
         text = T(_("Include photos: %1"), self:withImages() and _("yes") or _("no")),
-        callback = function()
-            self.settings:saveSetting("images", not self:withImages())
-            self.settings:flush()
-            self:viewHome()
-        end,
+        callback = function() self:changeSetting("images", not self:withImages()) end,
     })
     if self:withImages() then
         table.insert(items, {
             text = T(_("Photos per page: %1"), limit_text(self:photosPerPage())),
-            callback = function()
-                self.settings:saveSetting("photos_per_page", next_choice(PHOTOS_PAGE_CHOICES, self:photosPerPage() or 0))
-                self.settings:flush()
-                self:viewHome()
-            end,
+            callback = function() self:changeSetting("photos_per_page", next_choice(PHOTOS_PAGE_CHOICES, self:photosPerPage() or 0)) end,
         })
         table.insert(items, {
             text = T(_("Photos per book: %1"), limit_text(self:photosPerBook())),
-            callback = function()
-                self.settings:saveSetting("photos_per_book", next_choice(PHOTOS_BOOK_CHOICES, self:photosPerBook() or 0))
-                self.settings:flush()
-                self:viewHome()
-            end,
+            callback = function() self:changeSetting("photos_per_book", next_choice(PHOTOS_BOOK_CHOICES, self:photosPerBook() or 0)) end,
         })
     end
     table.insert(items, {
         text = T(_("Pages per download: %1"), limit_text(self:maxPages())),
-        callback = function()
-            self.settings:saveSetting("max_pages", next_choice(MAX_PAGES_CHOICES, self:maxPages() or 0))
-            self.settings:flush()
-            self:viewHome()
-        end,
+        callback = function() self:changeSetting("max_pages", next_choice(MAX_PAGES_CHOICES, self:maxPages() or 0)) end,
     })
     table.insert(items, {
         text = T(_("Cover shape: %1"), self:coverRatio() and _("fits this screen") or _("classic (2:3)")),
-        callback = function()
-            self.settings:saveSetting("cover_shape", self:coverRatio() and "classic" or "screen")
-            self.settings:flush()
-            self:viewHome()
-        end,
+        callback = function() self:changeSetting("cover_shape", self:coverRatio() and "classic" or "screen") end,
     })
     table.insert(items, {
         text = T(_("Save folder: %1"), filemanagerutil.abbreviate(self:saveDir())),
@@ -302,7 +320,27 @@ function Wikivoyage:viewHome()
             end,
         })
     end
+    table.insert(items, {
+        text = _("About"),
+        callback = function() self:showAbout() end,
+    })
     self:setItems(_("Wikivoyage"), items, T(_("Guides are saved as EPUB in %1"), filemanagerutil.abbreviate(self:saveDir())))
+end
+
+-- What the plugin is, its version, where the content comes from, the licenses and the project page.
+function Wikivoyage:showAbout()
+    local TextViewer = require("ui/widget/textviewer")
+    local languages = {}
+    for _i, l in ipairs(LANGUAGES) do languages[#languages + 1] = l[2] end
+    local text = table.concat({
+        T(_("Wikivoyage for KOReader %1"), Download.plugin_version() or ""),
+        _("Browse Wikivoyage and save travel guides as EPUB books that work without internet."),
+        _("Content: Wikivoyage, written by its contributors, under the Creative Commons license CC BY-SA 4.0. Every book lists its sources and licenses on its last page."),
+        T(_("Plugin: free software under the GNU AGPL-3.0. Source code, releases and bug reports: %1"), "https://github.com/pqne/koreader-wikivoyage"),
+        T(_("The plugin's texts follow KOReader's language: %1. The translations are first drafts; corrections are welcome."), table.concat(languages, ", ")),
+        T(_("Guides are saved as EPUB in %1"), filemanagerutil.abbreviate(self:saveDir())),
+    }, "\n\n")
+    UIManager:show(TextViewer:new{ title = _("About"), text = text, justified = false })
 end
 
 function Wikivoyage:viewRegions(regions)
@@ -333,26 +371,10 @@ function Wikivoyage:languageDialog()
             text = _("Other language code…"),
             callback = function()
                 UIManager:close(dialog)
-                local input
-                input = InputDialog:new{
-                    title = _("Wikivoyage language code (e.g. sv, ru, zh)"),
-                    input = self.lang,
-                    buttons = {{
-                        { text = _("Cancel"), id = "close", callback = function() UIManager:close(input) end },
-                        {
-                            text = _("OK"),
-                            is_enter_default = true,
-                            callback = function()
-                                local code = input:getInputText()
-                                UIManager:close(input)
-                                self:setLang(code)
-                                if self.current_view then self.current_view() end
-                            end,
-                        },
-                    }},
-                }
-                UIManager:show(input)
-                input:onShowKeyboard()
+                self:askText(_("Wikivoyage language code (e.g. sv, ru, zh)"), self.lang, _("OK"), function(code)
+                    self:setLang(code)
+                    if self.current_view then self.current_view() end
+                end)
             end,
         },
     })
@@ -376,25 +398,9 @@ function Wikivoyage:chooseSaveDir()
 end
 
 function Wikivoyage:promptSearch()
-    local input
-    input = InputDialog:new{
-        title = T(_("Search Wikivoyage (%1)"), self.lang),
-        input = "",
-        buttons = {{
-            { text = _("Cancel"), id = "close", callback = function() UIManager:close(input) end },
-            {
-                text = _("Search"),
-                is_enter_default = true,
-                callback = function()
-                    local text = input:getInputText()
-                    UIManager:close(input)
-                    if text and text:match("%S") then self:search(text) end
-                end,
-            },
-        }},
-    }
-    UIManager:show(input)
-    input:onShowKeyboard()
+    self:askText(T(_("Search Wikivoyage (%1)"), self.lang), "", _("Search"), function(text)
+        if text and text:match("%S") then self:search(text) end
+    end)
 end
 
 function Wikivoyage:search(text)
@@ -426,7 +432,7 @@ function Wikivoyage:viewResults(text, list)
             end,
         })
     end
-    self:setItems(T(_("Results: %1"), text), items, T(_("Hold an entry for a preview")))
+    self:setItems(T(_("Results: %1"), text), items, _("Hold an entry for a preview"))
 end
 
 function Wikivoyage:openPage(title)
@@ -442,99 +448,50 @@ function Wikivoyage:openPage(title)
     end)
 end
 
-local function flatten(groups)
-    local titles = {}
-    for _, g in ipairs(groups) do
-        for _, t in ipairs(g.titles) do titles[#titles + 1] = t end
-    end
-    return titles
-end
-
--- The groups (in order) restricted to the titles of the set `keep`.
-local function restrict(groups, keep)
-    local out = {}
-    for _, g in ipairs(groups) do
-        local titles = {}
-        for _, t in ipairs(g.titles) do
-            if keep[t] then titles[#titles + 1] = t end
-        end
-        if #titles > 0 then out[#out + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, kind = g.kind, titles = titles } end
-    end
-    return out
-end
-
-local function first_groups(groups, n)
-    local out = {}
-    for i = 1, n do out[i] = groups[i] end
-    return out
-end
-
 function Wikivoyage:viewPage(page)
-    local sub, go_next, region, other, region_title, topics, parents, reading = Download.candidates(page, self.lang)
-    local groups = {}
-    local function add_group(label, desc, titles, on_cover, kind)
-        if #titles > 0 then groups[#groups + 1] = { label = label, desc = desc, on_cover = on_cover, kind = kind, titles = titles } end
-    end
-    local kind = Download.kind(page)
-    local parts_label, parts_desc = Download.parts_group(kind, page.title, sub)
-    add_group(parts_label, parts_desc, sub, nil, "parts")
-    add_group(_("Go next"), _("places to go next"), go_next, nil, "around")
-    add_group(T(_("More in %1"), region_title or ""), T(_("other places in %1"), region_title or ""), region, nil, "region")
-    add_group(_("Parent regions"), _("parent regions"), parents, false, "parents")
-    add_group(_("Travel topics"), _("travel topics"), topics, false, "topics")
-    add_group(_("Further reading"), _("further reading"), reading, false, "reading")
-    add_group(_("Related pages"), _("related pages"), other, false, "related")
-    local all = flatten(groups)
+    local groups, info = Groups.build(page, self.lang)
+    local count = {}
+    for _i, g in ipairs(groups) do count[g.kind] = #g.titles end
+    local n_parts = count.parts or 0
+    local all = Groups.titles(groups)
 
     local items = {}
     -- The recommended book for this kind of page: the most complete useful one, one tap.
-    local recommended = Download.recommended_groups(kind, groups)
+    local recommended = Groups.recommended(info.kind, groups)
     if #recommended > 0 then
-        local n = 1
-        for _i, g in ipairs(recommended) do n = n + #g.titles end
+        local n = 1 + #Groups.titles(recommended)
         local label = ({
             city = _("Recommended for a city"),
             region = _("Recommended for a region"),
             country = _("Recommended for a country"),
-        })[kind] or _("Recommended: everything around this place")
+        })[info.kind] or _("Recommended: everything around this place")
         table.insert(items, {
             text = label,
             mandatory = T(N_("%1 page", "%1 pages", n), n),
             callback = function() self:download(page, recommended) end,
         })
     end
-    if #sub > 0 then
+    local function save(kinds) return function() self:download(page, Groups.of_kinds(groups, kinds)) end end
+    if n_parts > 0 then
         table.insert(items, {
-            text = T(_("Save page + its %1 parts (%2 pages)"), #sub, #sub + 1),
-            callback = function() self:download(page, first_groups(groups, 1)) end,
+            text = T(_("Save page + its %1 parts (%2 pages)"), n_parts, n_parts + 1),
+            callback = save({ parts = true }),
         })
-        table.insert(items, {
-            text = _("Save this page only"),
-            callback = function() self:download(page, {}) end,
-        })
+        table.insert(items, { text = _("Save this page only"), callback = save({}) })
     else
+        table.insert(items, { text = _("Save this page as EPUB"), callback = save({}) })
+    end
+    -- each entry adds one more group to the one above
+    if count.around then
         table.insert(items, {
-            text = _("Save this page as EPUB"),
-            callback = function() self:download(page, {}) end,
+            text = T(_("… + %1 “Go next” destinations (%2 pages)"), count.around, n_parts + count.around + 1),
+            callback = save({ parts = true, around = true }),
         })
     end
-    local n_groups = #sub > 0 and 1 or 0
-    if #go_next > 0 then
-        n_groups = n_groups + 1
-        local upto = n_groups
-        local count = #sub + #go_next
+    if count.region then
         table.insert(items, {
-            text = T(_("… + %1 “Go next” destinations (%2 pages)"), #go_next, count + 1),
-            callback = function() self:download(page, first_groups(groups, upto)) end,
-        })
-    end
-    if #region > 0 then
-        n_groups = n_groups + 1
-        local upto = n_groups
-        local count = #sub + #go_next + #region
-        table.insert(items, {
-            text = T(_("… + %1 more in “%2” (%3 pages)"), #region, region_title, count + 1),
-            callback = function() self:download(page, first_groups(groups, upto)) end,
+            text = T(_("… + %1 more in “%2” (%3 pages)"), count.region, info.region_title, n_parts + (count.around or 0) + count.region + 1),
+            callback = save({ parts = true, around = true, region = true }),
         })
     end
     if #all > 0 then
@@ -543,7 +500,7 @@ function Wikivoyage:viewPage(page)
             mandatory = "›",
             callback = function()
                 local state = { selected = {} }
-                for _, t in ipairs(sub) do state.selected[t] = true end
+                for _i, t in ipairs(Groups.titles(Groups.of_kinds(groups, { parts = true }))) do state.selected[t] = true end
                 self:showView(function() self:viewChoose(page, groups, state) end)
             end,
         })
@@ -556,7 +513,7 @@ function Wikivoyage:viewPage(page)
 end
 
 function Wikivoyage:viewChoose(page, groups, state, select_number)
-    local all = flatten(groups)
+    local all = Groups.titles(groups)
     local count = 0
     for _, t in ipairs(all) do
         if state.selected[t] then count = count + 1 end
@@ -564,7 +521,7 @@ function Wikivoyage:viewChoose(page, groups, state, select_number)
     local items = {
         {
             text = T(_("Save page + %1 selected pages"), count),
-            callback = function() self:download(page, restrict(groups, state.selected)) end,
+            callback = function() self:download(page, Groups.restrict(groups, state.selected)) end,
         },
         {
             text = count == #all and _("Select none") or _("Select all"),
@@ -589,24 +546,11 @@ end
 
 -- Download ----------------------------------------------------------------------------------------
 
--- The first `limit` titles of the groups, in order.
-local function cut_groups(groups, limit)
-    local cut, left = {}, limit
-    for _, g in ipairs(groups) do
-        if left <= 0 then break end
-        local titles = {}
-        for i = 1, math.min(left, #g.titles) do titles[i] = g.titles[i] end
-        left = left - #titles
-        cut[#cut + 1] = { label = g.label, desc = g.desc, on_cover = g.on_cover, kind = g.kind, titles = titles }
-    end
-    return cut
-end
-
 function Wikivoyage:download(page, groups)
     local function start(chosen)
         self:withNetwork(function() self:runDownload(page, chosen) end)
     end
-    local count = #flatten(groups)
+    local count = #Groups.titles(groups)
     local max_pages = self:maxPages()
     if max_pages and count + 1 > max_pages then
         -- over the user's limit: ask once, like for photos
@@ -622,7 +566,7 @@ function Wikivoyage:download(page, groups)
                 count + 1, max_pages),
             buttons = {
                 {
-                    { text = T(_("Only %1"), max_pages), callback = choose(cut_groups(groups, max_pages - 1)) },
+                    { text = T(_("Only %1"), max_pages), callback = choose(Groups.cut(groups, max_pages - 1)) },
                     { text = T(_("All %1"), count + 1), callback = choose(groups) },
                 },
                 { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
@@ -643,12 +587,13 @@ end
 -- cache: what an earlier try already fetched (a retry only fetches what is missing).
 function Wikivoyage:runDownload(page, groups, cache)
     local progress = Progress:new{ title = T(_("Downloading %1"), page.title) }
-    self.current_progress = progress -- also lets the flow test cancel it
+    self.current_progress = progress -- (tests/2-flow-test.lua looks at it)
     progress:show()
     cache = cache or { pages = {}, images = {} }
     local ok, path, stats = pcall(Download.run, page, groups, {
         lang = self.lang,
         dir = self:saveDir(),
+        tmp_dir = DataStorage:getDataDir() .. "/cache",
         images = self:withImages(),
         cover_ratio = self:coverRatio(),
         max_pages = self:maxPages(),

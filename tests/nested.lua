@@ -15,9 +15,10 @@ local function check(cond, msg)
 end
 
 local root = assert(Download.fetch_page("en", "New York City", true))
-local sub = Download.candidates(root, "en")
+local Groups = require("wvgroups")
+local groups = Groups.of_kinds(Groups.build(root, "en"), { parts = true })
+local sub = groups[1].titles
 check(#sub >= 3, "New York City has parts: " .. table.concat(sub, ", "))
-local groups = { { label = "Parts of New York City", desc = "districts and parts", kind = "parts", titles = sub } }
 local progress = require("wvprogress"):new{ title = "Nested" }
 local cache = { pages = {}, images = {} }
 

@@ -18,6 +18,14 @@ function Bundle.new(lang)
     }, Bundle)
 end
 
+-- A shallow copy of a page table: finalizing a bundle frees page.html, so pages that are used again (the page view, the
+-- cache of a retry) go into the bundle as copies.
+function Bundle.copy_page(page)
+    local c = {}
+    for k, v in pairs(page) do c[k] = v end
+    return c
+end
+
 -- Returns false if a page with this (canonical) title is already in the bundle.
 function Bundle:add(page, requested_title)
     if self.by_title[page.title] then

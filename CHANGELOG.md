@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0
+- Every edition now knows the kind of page (city, region, country, ...) through its English article: "Recommended for a city", "Districts" on the cover, the parent region and country pages and the travel topics also work in German, Spanish, French, Italian, Polish, Portuguese and Dutch.
+- The cover names the kind of page first: City · Districts · Go next · More in Małopolskie.
+- Book metadata: publication date, date of the newest page revision, keywords (travel guide, the place, its region and country), the page's address, the place it covers, license CC BY-SA 4.0.
+- Browse by continent in all eight offered editions.
+- An About page on the start screen (version, licenses, project page).
+- The download's page counter counts the page itself, like the menu (Page 2 / 49 … 49 / 49).
+- Fixes: closing a question during the download (tap outside, Back) no longer leaves it waiting forever; the photo-limit question names only the limits that are set (no more "inf"); districts of districts that are redirects are counted once; the cover is drawn in KOReader's cache folder and the unfinished EPUB is a hidden file that is removed on failure; opening a page needs one request less; "Open in Wikivoyage" from a link keeps the language.
+- Internals: the grouping rules are a module of their own and unit tested in CI, the download runs in four steps, duplicated code removed, a script for the translation files (scripts/l10n.lua).
+
 ## 0.9.0
 - Translations: the plugin's texts are available in German, Spanish, French, Italian, Polish, Portuguese and Dutch (KOReader's interface language; first drafts, corrections welcome).
 - The "Go next" section is found in all eight offered editions (English, German, Spanish, French, Italian, Polish, Portuguese, Dutch).

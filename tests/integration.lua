@@ -22,7 +22,9 @@ local lang = os.getenv("WV_LANG") or "en"
 if os.getenv("WV_DPI") then require("device").screen:setDPI(tonumber(os.getenv("WV_DPI"))) end -- the cover must not depend on it
 local root, err = Download.fetch_page(lang, root_title, true)
 check(root, "fetch root page " .. root_title .. " " .. tostring(err))
-local sub, go_next, region, other, region_title = Download.candidates(root, lang)
+local Groups = require("wvgroups")
+local c = Groups.candidates(root, lang)
+local sub, go_next, region, other, region_title = c.parts, c.around, c.region, c.related, c.region_title
 print(string.format("subpages: %d, go next: %d, region %s: %d, other links: %d", #sub, #go_next, tostring(region_title), #region, #other))
 print("region: " .. table.concat(region, ", "))
 print("go next: " .. table.concat(go_next, ", "))
@@ -33,14 +35,15 @@ if root_title == "Riga" then
     check(set["Vecrīga"] and set["Riga Centrs"], "the districts of Riga (no subpages) are found through the guide hierarchy: " .. table.concat(sub, ", "))
 end
 
-local groups = {
-    { label = "Parts of " .. root.title, desc = "districts and parts", titles = sub, kind = "parts" },
-    { label = "Go next", desc = "places to go next", titles = go_next },
-}
-if os.getenv("WV_REGION") == "1" then groups[#groups + 1] = { label = "More in " .. tostring(region_title), desc = "other places in " .. tostring(region_title), titles = region } end
-local extra = {}
-for i = 1, math.min(tonumber(os.getenv("WV_OTHER") or 0), #other) do extra[#extra + 1] = other[i] end
-if #extra > 0 then groups[#groups + 1] = { label = "Related pages", titles = extra, on_cover = false } end
+-- the groups as the page view makes them: the parts and the Go next destinations, the region and some related pages on request
+local all_groups = Groups.build(root, lang)
+local kinds = { parts = true, around = true, region = os.getenv("WV_REGION") == "1" }
+local groups = Groups.of_kinds(all_groups, kinds)
+local n_other = tonumber(os.getenv("WV_OTHER") or 0)
+if n_other > 0 then
+    local related = Groups.of_kinds(all_groups, { related = true })[1]
+    if related then groups[#groups + 1] = Groups.cut({ related }, n_other)[1] end
+end
 local images = os.getenv("WV_IMAGES") == "1"
 local progress = require("wvprogress"):new{ title = "Downloading " .. root.title }
 local last_fraction, monotonic = 0, true
@@ -69,8 +72,8 @@ local f = assert(io.open(outdir .. "/cover-nophoto.jpg", "wb")); f:write(plain);
 do
     local again = Download.run(root, groups, { lang = lang, dir = outdir, images = false })
     check(again, "a second download from the same page works")
-    local s2 = Download.candidates(root, lang)
-    check(type(s2) == "table", "the page view still works after downloads")
+    local s2 = Groups.candidates(root, lang)
+    check(type(s2.parts) == "table", "the page view still works after downloads")
 end
 
 -- photos: the 500 px thumbnail fails, the size the page shows is the fallback; all sizes failing leaves failures that a retry
@@ -95,16 +98,21 @@ end
 
 -- the photo limits: over the limit the user is asked; "only N" leaves the rest out, "all" downloads everything
 if images then
-    local Trapper = require("ui/trapper")
-    local real_confirm = Trapper.confirm
-    local asked = 0
-    Trapper.confirm = function() asked = asked + 1; return false end
+    local real_choose = Download.choose
+    local asked, question = 0, nil
+    -- only the photo question is counted (the parts of the parts are skipped here)
+    local function photo_question(text) return text:find("photo", 1, true) ~= nil end
+    Download.choose = function(text, options)
+        if photo_question(text) then asked = asked + 1; question = text end
+        return options[1][2]
+    end
     local _, limited = Download.run(root, groups, { lang = lang, dir = outdir, images = true, max_photos_page = 2, progress = progress })
     check(asked == 1 and limited.left_out_images > 0 and limited.failed_images == 0, "over the photo limit the user is asked once; 'only N' leaves the rest out (" .. tostring(limited.left_out_images) .. " left out)")
-    Trapper.confirm = function() asked = asked + 1; return true end
+    check(question:find("2 per page", 1, true) and not question:find("inf", 1, true), "the question names only the limit that is set: " .. question:match("^[^\n]*"))
+    Download.choose = function(text, options) return photo_question(text) and options[#options][2] or options[1][2] end
     local _, all = Download.run(root, groups, { lang = lang, dir = outdir, images = true, max_photos_page = 2, progress = progress })
     check(all.left_out_images == 0 and all.images > limited.images, "'all' downloads every photo")
-    Trapper.confirm = real_confirm
+    Download.choose = real_choose
 end
 
 local DocumentRegistry = require("document/documentregistry")
@@ -118,6 +126,8 @@ print("cover:", cover_bb:getWidth() .. "x" .. cover_bb:getHeight())
 local props = doc:getProps()
 print("props:", props.title, "|", props.series, "|", props.language, "|", props.description)
 check(props.series == "Wikivoyage", "crengine reads the series")
+print("keywords:", tostring(props.keywords))
+check(tostring(props.keywords):find(root.title, 1, true), "crengine reads the keywords (subjects)")
 check(#sub + #go_next == 0 or tostring(props.description):find("including", 1, true), "description names the groups")
 print("pages:", doc:getPageCount())
 local toc = doc:getToc()

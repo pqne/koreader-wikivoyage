@@ -59,10 +59,25 @@ function Html.normalize_title(t)
     return t
 end
 
+-- Percent-escapes what may not stand in the path of a URL (titles with spaces already turned into "_").
 local function url_path_escape(s)
     return (s:gsub("[^%w%-_%.~/:%(%),!*;@=+$']", function(c)
         return string.format("%%%02X", c:byte())
     end))
+end
+Html.url_path_escape = url_path_escape
+
+-- An address from the page ("//upload.wikimedia.org/...", "/wiki/...") as an absolute https URL.
+function Html.absolute_url(src, lang)
+    src = Html.decode_entities(src)
+    if src:sub(1, 2) == "//" then return "https:" .. src end
+    if src:sub(1, 1) == "/" then return string.format("https://%s.wikivoyage.org", lang) .. src end
+    return src
+end
+
+-- Width and height attributes of an <img> tag (numbers, nil if missing).
+local function img_size(tag)
+    return tonumber(tag:match('%swidth="(%d+)"')), tonumber(tag:match('%sheight="(%d+)"'))
 end
 
 -- "/wiki/Frankfurt/Altstadt#Eat" -> "Frankfurt/Altstadt", "Eat". Returns nil for any other kind of href.
@@ -347,7 +362,6 @@ end
 
 -- ctx.lang, ctx.resolve(title) -> file name inside the book or nil, ctx.articles (set or nil)
 function Html.rewrite_links(html, ctx)
-    local base = string.format("https://%s.wikivoyage.org", ctx.lang)
     local function href_attr(h) return '<a href="' .. Html.escape_attr(h) .. '">' end
     return (html:gsub("<a(%s[^>]*)>", function(attrs)
         local href = attrs:match('%shref="([^"]*)"')
@@ -366,8 +380,7 @@ function Html.rewrite_links(html, ctx)
             end
             return '<a class="nolink">'
         end
-        if href:sub(1, 2) == "//" then return href_attr("https:" .. Html.decode_entities(href)) end
-        if href:sub(1, 1) == "/" then return href_attr(base .. Html.decode_entities(href)) end
+        if href:sub(1, 1) == "/" then return href_attr(Html.absolute_url(href, ctx.lang)) end
         return nil
     end))
 end
@@ -403,16 +416,12 @@ end
 -- The photos of a page in document order, as { { url =, width =, height = }, ... } (width/height of the thumbnail as the
 -- page shows it): JPEG images not named like maps, not tiny and not banner shaped. For the cover.
 function Html.photo_candidates(html, lang)
-    local base = string.format("https://%s.wikivoyage.org", lang)
     local list = {}
     for tag in html:gmatch("<img%s[^>]*>") do
         local src = tag:match('%ssrc="([^"]*)"')
-        local width = tonumber(tag:match('%swidth="(%d+)"'))
-        local height = tonumber(tag:match('%sheight="(%d+)"'))
+        local width, height = img_size(tag)
         if src and width and height and width >= 150 and height >= 100 and width / height < 2.5 and Html.is_photo_name(src) then
-            src = Html.decode_entities(src)
-            if src:sub(1, 2) == "//" then src = "https:" .. src elseif src:sub(1, 1) == "/" then src = base .. src end
-            list[#list + 1] = { url = src, width = width, height = height }
+            list[#list + 1] = { url = Html.absolute_url(src, lang), width = width, height = height }
         end
     end
     return list
@@ -430,20 +439,13 @@ Html.MAX_PHOTO_HEIGHT = 1.1 -- of the text width (a page of text is about 1.3 to
 local IMAGE_EXT = { png = "image/png", jpg = "image/jpeg", jpeg = "image/jpeg", gif = "image/gif", svg = "image/svg+xml" }
 Html.IMAGE_EXT = IMAGE_EXT
 
--- Replaces <img> tags: registry.add(src, ext, width, height) returns the in-book path or nil to drop the image.
+-- Replaces <img> tags: registry.add(src, ext, width, height, file, fallback) returns the in-book path or nil to drop the image.
 function Html.collect_images(html, lang, registry)
-    local base = string.format("https://%s.wikivoyage.org", lang)
     return (html:gsub("<img%s[^>]*>", function(tag)
         local src = tag:match('%ssrc="([^"]*)"')
         if not src or src == "" or src:sub(1, 5) == "data:" then return "" end
-        src = Html.decode_entities(src)
-        if src:sub(1, 2) == "//" then
-            src = "https:" .. src
-        elseif src:sub(1, 1) == "/" then
-            src = base .. src
-        end
-        local width = tonumber(tag:match('%swidth="(%d+)"'))
-        local height = tonumber(tag:match('%sheight="(%d+)"'))
+        src = Html.absolute_url(src, lang)
+        local width, height = img_size(tag)
         if not width or not height or width < 50 or height < 50 then return "" end
         local ext = (src:gsub("%?.*$", "")):match("%.(%a%a%a?%a?)$")
         ext = ext and ext:lower()

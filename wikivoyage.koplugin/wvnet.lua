@@ -2,6 +2,7 @@
 -- inside Trapper:dismissableRunInSubprocess so the user can cancel.
 
 local Api = require("wvapi")
+local Html = require("wvhtml")
 local ffiutil = require("ffi/util")
 local logger = require("logger")
 
@@ -20,13 +21,13 @@ function Net.get(url, timeout, maxtime)
             url = url,
             method = "GET",
             sink = socketutil.table_sink(sink),
-            headers = { referer = "https://en.wikivoyage.org/" },
+            headers = { referer = "https://www.wikivoyage.org/" },
         }
         code, headers, status = socket.skip(1, http.request(request))
         content = table.concat(sink)
         if (code == 429 or code == 503) and attempt < 3 then
             local retry_after = math.min(tonumber(headers and headers["retry-after"]) or (3 * attempt), 30)
-            logger.warn("wikivoyage: HTTP 429, retrying after", retry_after, "s")
+            logger.warn("wikivoyage: HTTP", code, "retrying after", retry_after, "s")
             ffiutil.sleep(retry_after)
         else
             break
@@ -61,6 +62,16 @@ local function get_json(url)
     return t
 end
 
+-- Calls each(response) for every batch of up to 50 titles (the most the API takes per request); failed batches are skipped.
+local function batched(titles, url_for, each)
+    for first = 1, #titles, 50 do
+        local batch = {}
+        for i = first, math.min(first + 49, #titles) do batch[#batch + 1] = titles[i] end
+        local t = get_json(url_for(batch))
+        if t then each(t) end
+    end
+end
+
 -- Returns the parsed page (see wvapi.parse_page) or nil, error message.
 function Net.fetch_page(lang, title)
     local t, err = get_json(Api.page_url(lang, title))
@@ -68,11 +79,8 @@ function Net.fetch_page(lang, title)
     return Api.parse_page(t)
 end
 
--- { title = parent region, members = titles of the articles filed under it } or nil.
-function Net.fetch_region(lang, parent_id)
-    local t = get_json(Api.parent_url(lang, parent_id))
-    local title = t and Api.parse_parent_title(t)
-    if not title then return nil end
+-- { title = region, members = titles of the articles filed under it } or nil.
+function Net.fetch_region(lang, title)
     local m = get_json(Api.members_url(lang, title))
     if not m then return nil end
     local members = Api.parse_members(m)
@@ -80,29 +88,64 @@ function Net.fetch_region(lang, parent_id)
     return { title = title, members = members }
 end
 
--- Titles of the pages above this one in the guide hierarchy, nearest first (region, country), starting at its parent id;
--- the walk ends at the country (the super-regions above it, "Central Europe", and continents are too big to be background
--- for a trip).
+-- { English title = its categories } (on the English Wikivoyage).
+function Net.fetch_english_categories(en_titles)
+    local categories = {}
+    batched(en_titles, function(batch) return Api.categories_url("en", batch) end, function(t)
+        for title, list in pairs(Api.parse_categories(t)) do categories[title] = list end
+    end)
+    return categories
+end
+
+local function has_category(list, name)
+    for _, c in ipairs(list or {}) do
+        if c:lower():find(name, 1, true) then return true end
+    end
+    return false
+end
+
+-- The pages above this one in the guide hierarchy, starting at its parent id. Returns the titles nearest first (region,
+-- country; the walk ends at the country: the super-regions above it, "Central Europe", and continents are too big to be
+-- background for a trip) and the title of the parent itself (also when it is a continent: the region of "More in").
+-- Countries and continents are recognised by the English Wikivoyage's categories (for other editions through the English
+-- titles of the pages).
 function Net.fetch_ancestors(lang, parent_id)
-    local list, seen = {}, {}
+    local chain, seen = {}, {}
     local id = parent_id
     for _ = 1, 4 do
         if not id or seen[id] then break end
         seen[id] = true
         local t = get_json(Api.ancestor_url(lang, id))
         local a = t and Api.parse_ancestor(t)
-        if not a or a.continent then break end
-        list[#list + 1] = a.title
-        if a.country then break end
+        if not a then break end
+        chain[#chain + 1] = a
+        if a.continent or a.country then break end
         id = a.parent_id
     end
-    return list
+    if lang ~= "en" then
+        local en = {}
+        for _, a in ipairs(chain) do
+            if a.en_title then en[#en + 1] = a.en_title end
+        end
+        local categories = Net.fetch_english_categories(en)
+        for _, a in ipairs(chain) do
+            local list = a.en_title and categories[a.en_title]
+            a.continent = has_category(list, "continent articles")
+            a.country = has_category(list, "country articles")
+        end
+    end
+    local list = {}
+    for _, a in ipairs(chain) do
+        if a.continent then break end
+        list[#list + 1] = a.title
+        if a.country then break end
+    end
+    return list, chain[1] and chain[1].title
 end
 
 -- Bytes of a photo of the page for the cover, or nil: the page image if it is a photo (not a map), else the first photo
 -- of the page (html is the page's own text).
 function Net.fetch_lead_image(lang, title, html)
-    local Html = require("wvhtml")
     local t = get_json(Api.lead_url(lang, title, 800))
     local url = t and Api.parse_lead(t)
     if url and Html.is_photo_name(url) then
@@ -117,21 +160,16 @@ function Net.fetch_lead_image(lang, title, html)
     return nil
 end
 
--- Titles (in the order of the page) of the linked articles that are filed under this page in the guide hierarchy.
-function Net.fetch_children(lang, page)
-    local Html = require("wvhtml")
+-- Titles (in the order of the page) of the linked articles that are filed under this page in the guide hierarchy, and
+-- { [linked title] = page it redirects to }. linked: the page's linked articles (computed when not given).
+function Net.fetch_children(lang, page, linked)
     if not page.pageid then return nil end
-    local linked = Html.linked_titles(page.html, page.articles, page.title)
+    linked = linked or Html.linked_titles(page.html, page.articles, page.title)
     local children, redirects = {}, {}
-    for first = 1, #linked, 50 do
-        local batch = {}
-        for i = first, math.min(first + 49, #linked) do batch[#batch + 1] = linked[i] end
-        local t = get_json(Api.children_url(lang, batch))
-        if t then
-            for title in pairs(Api.parse_children(t, page.pageid)) do children[title] = true end
-            for from, to in pairs(Api.parse_redirects(t)) do redirects[from] = to end
-        end
-    end
+    batched(linked, function(batch) return Api.children_url(lang, batch) end, function(t)
+        for title in pairs(Api.parse_children(t, page.pageid)) do children[title] = true end
+        for from, to in pairs(Api.parse_redirects(t)) do redirects[from] = to end
+    end)
     local list = {}
     for _, title in ipairs(linked) do
         if children[title] or children[redirects[title] or title] then list[#list + 1] = title end
@@ -140,37 +178,49 @@ function Net.fetch_children(lang, page)
 end
 
 -- Travel topics and itineraries among the linked articles, in the order of the page: practical advice ("tips") and
--- background to read ("reading", see Api.topic_kind).
-function Net.fetch_topics(lang, page)
-    local Html = require("wvhtml")
-    local linked = Html.linked_titles(page.html, page.articles, page.title)
-    local topics = {}
-    for first = 1, #linked, 50 do
-        local batch = {}
-        for i = first, math.min(first + 49, #linked) do batch[#batch + 1] = linked[i] end
-        local t = get_json(Api.topics_url(lang, batch))
-        if t then
-            for title in pairs(Api.parse_topics(t)) do topics[title] = true end
-        end
+-- background to read ("reading", see Api.topic_kind). The English Wikivoyage's categories decide; other editions ask for
+-- the English titles of their links first.
+function Net.fetch_topics(lang, page, linked)
+    linked = linked or Html.linked_titles(page.html, page.articles, page.title)
+    local en_of = {}
+    if lang == "en" then
+        for _, title in ipairs(linked) do en_of[title] = title end
+    else
+        batched(linked, function(batch) return Api.en_titles_url(lang, batch) end, function(t)
+            for title, en in pairs(Api.parse_en_titles(t)) do en_of[title] = en end
+        end)
     end
-    local found = {}
+    local en_titles = {}
     for _, title in ipairs(linked) do
+        if en_of[title] then en_titles[#en_titles + 1] = en_of[title] end
+    end
+    local topics = {}
+    batched(en_titles, function(batch) return Api.topics_url("en", batch) end, function(t)
+        for title in pairs(Api.parse_topics(t)) do topics[title] = true end
+    end)
+    local found = {}
+    for _, title in ipairs(en_titles) do
         if topics[title] then found[#found + 1] = title end
     end
+    local categories = Net.fetch_english_categories(found)
+    local kind_of = {}
+    for _, en in ipairs(found) do kind_of[en] = Api.topic_kind(categories[en]) end
     local tips, reading = {}, {}
-    local categories = {}
-    for first = 1, #found, 50 do
-        local batch = {}
-        for i = first, math.min(first + 49, #found) do batch[#batch + 1] = found[i] end
-        local t = get_json(Api.categories_url(lang, batch))
-        if t then
-            for title, list in pairs(Api.parse_categories(t)) do categories[title] = list end
-        end
-    end
-    for _, title in ipairs(found) do
-        if Api.topic_kind(categories[title]) == "reading" then reading[#reading + 1] = title else tips[#tips + 1] = title end
+    for _, title in ipairs(linked) do
+        local kind = en_of[title] and kind_of[en_of[title]]
+        if kind == "reading" then reading[#reading + 1] = title elseif kind == "tips" then tips[#tips + 1] = title end
     end
     return tips, reading
+end
+
+-- The newest of these revisions ("2026-12-30T14:02:11Z"), or nil.
+function Net.fetch_newest_revision(lang, revids)
+    local newest
+    batched(revids, function(batch) return Api.revisions_url(lang, batch) end, function(t)
+        local time = Api.parse_newest_revision(t)
+        if time and (not newest or time > newest) then newest = time end
+    end)
+    return newest
 end
 
 function Net.search(lang, text)
@@ -185,6 +235,5 @@ function Net.fetch_image(url)
     if ok then return body end
     return nil, body
 end
-
 
 return Net

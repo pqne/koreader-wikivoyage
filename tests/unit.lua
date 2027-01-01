@@ -7,6 +7,7 @@ local Html = require("wvhtml")
 local Api = require("wvapi")
 local Bundle = require("wvbundle")
 local Epub = require("wvepub")
+local Groups = require("wvgroups")
 
 local failures, count = 0, 0
 local function eq(actual, expected, name)
@@ -164,28 +165,28 @@ local fake_null = function() end -- what JSON.decode gives for null
 local parsed = assert(Api.parse_page({
     parse = {
         title = "Frankfurt", pageid = 11981, revid = 5,
-        displaytitle = '<span class="x">Frank<i>furt</i></span>',
         text = { ["*"] = "<p>x</p>" },
-        tocdata = { sections = { { tocLevel = 1, line = "Eat &amp; <i>Drink</i>", number = "1", anchor = "Eat_&_Drink" } } },
         links = { { ns = 0, exists = "", ["*"] = "Hesse" }, { ns = 0, ["*"] = "Missing" }, { ns = 4, exists = "", ["*"] = "Wikivoyage:X" } },
         redirects = { { from = "Frankfurt am Main", to = "Frankfurt" } },
         properties = { { name = "wikibase_item", ["*"] = "Q1" }, { name = "geocrumb-is-in", ["*"] = 19516 } },
+        langlinks = { { lang = "de", ["*"] = "Frankfurt am Main" }, { lang = "en", ["*"] = "Frankfurt" } },
     },
 }))
 eq(parsed.title, "Frankfurt", "parse_page title")
-eq(parsed.displaytitle, "Frankfurt", "parse_page displaytitle plain")
-eq(parsed.sections[1].line, "Eat & Drink", "parse_page section line")
+eq(parsed.revid, 5, "parse_page revision")
+eq(parsed.en_title, "Frankfurt", "parse_page: the English article")
+eq(Api.parse_en_titles({ query = { pages = { ["1"] = { title = "Krakau", langlinks = { { lang = "en", ["*"] = "Kraków" } } }, ["2"] = { title = "Nirgendwo" } } } })["Krakau"], "Kraków", "parse_en_titles")
+has(Api.en_titles_url("de", { "Krakau" }), "lllang=en", "en_titles_url asks for the English links")
 eq(parsed.parent_id, 19516, "parse_page parent id")
 eq(tostring(parsed.articles["Hesse"]), "true", "parse_page article exists")
 eq(tostring(parsed.articles["Missing"]), "nil", "parse_page red link")
 eq(tostring(parsed.articles["Wikivoyage:X"]), "nil", "parse_page other namespace")
 eq(parsed.redirects[1].from, "Frankfurt am Main", "parse_page redirect")
-local nulls = assert(Api.parse_page({ parse = { title = "T", text = "<p/>", tocdata = fake_null, links = fake_null, redirects = fake_null } }))
-eq(#nulls.sections + #nulls.redirects, 0, "parse_page tolerates null fields")
+local nulls = assert(Api.parse_page({ parse = { title = "T", text = "<p/>", categories = fake_null, links = fake_null, redirects = fake_null } }))
+eq(#nulls.categories + #nulls.redirects, 0, "parse_page tolerates null fields")
 eq(select(2, Api.parse_page({ error = { info = "The page you specified doesn't exist." } })), "The page you specified doesn't exist.", "parse_page error")
 local found = assert(Api.parse_search({ query = { search = { { title = "A", snippet = '<span class="searchmatch">A</span> city' } } } }))
 eq(found[1].snippet, "A city", "parse_search snippet")
-eq(Api.parse_parent_title({ query = { pages = { ["19516"] = { title = "Małopolskie" } } } }), "Małopolskie", "parse_parent_title")
 eq(table.concat(Api.parse_members({ query = { categorymembers = { { title = "Kraków" }, { title = "Zakopane" } } } }), "|"), "Kraków|Zakopane", "parse_members")
 has(Api.members_url("en", "Małopolskie"), "cmtitle=Category%3AMa", "members_url")
 has(Api.page_url("de", "Frankfurt am Main"), "https://de.wikivoyage.org/w/api.php?", "page_url host")
@@ -302,6 +303,89 @@ eq(reds["Kraków"], nil, "a title that is not a redirect is not in the map")
 eq(next(Api.parse_redirects({ query = { pages = {} } })), nil, "no redirects, empty map")
 has(Api.children_url("en", { "A" }), "redirects=1", "children_url resolves redirects")
 
+-- which page goes into which group
+local cand_page = { title = "Kraków", html = "", articles = {}, ancestors = { "Lesser Poland", "Poland" },
+    region = { title = "Lesser Poland", members = { "Kraków", "Tarnów" } } }
+local cand = Groups.candidates(cand_page, "en")
+local cand_region, cand_parents = cand.region, cand.parents
+eq(table.concat(cand_region, ","), "Tarnów", "the region's members do not include the page or the region itself")
+eq(table.concat(cand_parents, ","), "Lesser Poland,Poland", "the parent pages come nearest first")
+
+-- two titles that lead to one page are offered once (Kraków links "Auschwitz", the region lists "Auschwitz-Birkenau")
+do
+    local fake = {
+        title = "Kraków",
+        html = '<h2 id="Go_next">Go next</h2><p><a href="/wiki/Auschwitz">Auschwitz</a>, <a href="/wiki/Wieliczka">Wieliczka</a></p>'
+            .. '<h2 id="Eat">Eat</h2><p><a href="/wiki/Krakow">again</a></p>',
+        articles = { Auschwitz = true, Wieliczka = true, Krakow = true },
+        redirects_to = { Auschwitz = "Auschwitz-Birkenau", Krakow = "Kraków" },
+        region = { title = "Lesser Poland", members = { "Auschwitz-Birkenau", "Tarnów", "Wieliczka" } },
+    }
+    local fc = Groups.candidates(fake, "en")
+    local fake_next, fake_region, fake_other = fc.around, fc.region, fc.related
+    eq(table.concat(fake_next, ","), "Auschwitz,Wieliczka", "go next keeps the redirect title that the page links")
+    eq(table.concat(fake_region, ","), "Tarnów", "the region does not offer the same pages again")
+    eq(#fake_other, 0, "a link that leads back to the page itself is not offered")
+end
+-- the name of the group of the parts, by kind
+local function label_is(kind, title, parts, expected)
+    local label = Groups.parts_label(kind, title, parts)
+    eq(label, expected, "parts of a " .. tostring(kind) .. " are called " .. expected)
+end
+label_is("city", "Kraków", {}, "Districts")
+label_is("region", "Małopolskie", {}, "Places")
+label_is("country", "Poland", {}, "Regions")
+label_is("continent", "Europe", {}, "Countries")
+label_is(nil, "Berlin", { "Berlin/Mitte" }, "Districts")
+label_is(nil, "Hessen", { "Frankfurt" }, "Parts of Hessen")
+label_is("district", "Kraków/Old Town", {}, "Parts of Kraków/Old Town")
+-- the recommended groups per kind
+local groups = { { kind = "parts" }, { kind = "around" }, { kind = "region" }, { kind = "parents" }, { kind = "topics" }, { kind = "reading" }, { kind = "related" } }
+local function kinds_of(kind)
+    local names = {}
+    for _i, g in ipairs(Groups.recommended(kind, groups)) do names[#names + 1] = g.kind end
+    return table.concat(names, ",")
+end
+eq(kinds_of("city"), "parts,around,region,parents,topics,reading", "recommended for a city")
+eq(kinds_of(nil), "parts,around,region,parents,topics,reading", "unknown is treated like a city")
+eq(kinds_of("region"), "parts,parents,topics,reading", "recommended for a region")
+eq(kinds_of("country"), "parts,topics,reading", "recommended for a country")
+eq(kinds_of("continent"), "topics,reading", "recommended for a continent")
+eq(kinds_of("district"), "parents,topics,reading", "recommended for a district")
+eq(kinds_of("topic"), "", "a topic alone")
+-- the kind of page from its categories
+eq(Groups.kind({ categories = { "All destination articles", "City articles", "Huge city articles" } }), "city", "kind: city")
+eq(Groups.kind({ categories = { "Huge cities with multi-tier district hierarchy", "Region articles" } }), "city", "kind: the multi-tier city wins")
+eq(Groups.kind({ categories = { "Outline topics", "Topic articles" } }), "topic", "kind: topic")
+eq(Groups.kind({ categories = { "Brauchbare Artikel" } }), nil, "kind: unknown without English categories")
+eq(Groups.kind({ categories = { "Brauchbare Artikel" }, en_categories = { "City articles" } }), "city", "kind: other editions through the English article")
+
+-- the groups of a page: labels, order, what is on the cover
+do
+    local kp = {
+        title = "Kraków", categories = { "City articles" },
+        html = '<p><a href="/wiki/Krak%C3%B3w/Old_Town">Old Town</a> <a href="/wiki/Pickpockets">P</a> <a href="/wiki/Berlin">B</a></p>'
+            .. '<h2 id="Go_next">Go next</h2><p><a href="/wiki/Wieliczka">Wieliczka</a></p>',
+        articles = { ["Kraków/Old Town"] = true, Pickpockets = true, Berlin = true, Wieliczka = true },
+        topics = { "Pickpockets" }, ancestors = { "Małopolskie", "Poland" },
+        region = { title = "Małopolskie", members = { "Tarnów" } },
+    }
+    local built, info = Groups.build(kp, "en")
+    local shape = {}
+    for _i, g in ipairs(built) do shape[#shape + 1] = g.kind .. "=" .. g.label .. (g.on_cover and "*" or "") end
+    eq(table.concat(shape, " | "), "parts=Districts* | around=Go next* | region=More in Małopolskie* | parents=Parent regions | topics=Travel topics | related=Related pages", "build: groups in order, labels, cover (*)")
+    eq(info.kind .. "/" .. info.region_title, "city/Małopolskie", "build: kind and region")
+    eq(#Groups.titles(Groups.recommended(info.kind, built)), 6, "the recommended city book leaves out the related pages")
+    eq(Groups.nested("Manhattan").label, "Parts of Manhattan", "the parts of a part")
+eq(Groups.kind_label("city"), "City", "the kind of page as a word (first on the cover)")
+eq(Groups.kind_label(nil), nil, "no word for an unknown kind")
+    eq(Groups.nested("Manhattan").on_cover, false, "the parts of a part are not on the cover")
+    local cut = Groups.cut(built, 2)
+    eq(#cut .. ":" .. table.concat(Groups.titles(cut), ","), "2:Kraków/Old Town,Wieliczka", "cut keeps the first titles in order")
+    local only = Groups.restrict(built, { ["Tarnów"] = true })
+    eq(#only .. ":" .. only[1].label, "1:More in Małopolskie", "restrict keeps the groups of the chosen titles")
+end
+
 -- bundle + epub
 local function mkpage(ttl, html, extra)
     local p = { title = ttl, pageid = 1, revid = 2, html = html, sections = {}, articles = { Hesse = true, Frankfurt = true, ["Frankfurt/Altstadt"] = true }, redirects = {} }
@@ -373,6 +457,20 @@ for _, fl in ipairs(Epub.build(b, { saved = "2026-12-30", series = "Wikivoyage",
 has(with_series["OEBPS/content.opf"], '<meta name="calibre:series" content="Wikivoyage"/>', "series meta")
 has(with_series["OEBPS/content.opf"], '<meta name="cover" content="cover-image"/>', "cover meta stays next to the series")
 has(with_series["OEBPS/content.opf"], "<dc:description>A sentence.</dc:description>", "description from the options")
+local with_meta = {}
+for _, fl in ipairs(Epub.build(b, { saved = "1 Jan 2027", date = "2027-01-01", modified = "2026-12-30", subjects = { "Travel guide", "Kraków", "Poland" },
+    source = "https://en.wikivoyage.org/wiki/Krak%C3%B3w", coverage = "Kraków, Małopolskie, Poland" })) do with_meta[fl.path] = fl.data end
+local opf = with_meta["OEBPS/content.opf"]
+has(opf, '<dc:date opf:event="publication">2027-01-01</dc:date>', "publication date")
+has(opf, '<dc:date opf:event="modification">2026-12-30</dc:date>', "date of the newest page revision")
+has(opf, "<dc:subject>Travel guide</dc:subject>\n    <dc:subject>Kraków</dc:subject>\n    <dc:subject>Poland</dc:subject>", "keywords")
+has(opf, "<dc:source>https://en.wikivoyage.org/wiki/Krak%C3%B3w</dc:source>", "source address")
+has(opf, "<dc:coverage>Kraków, Małopolskie, Poland</dc:coverage>", "the place the book covers")
+has(opf, "<dc:rights>CC BY-SA 4.0</dc:rights>", "license")
+has(opf, '<metadata xmlns:opf="http://www.idpf.org/2007/opf">', "the opf prefix is declared for the attributes")
+lacks(by_path["OEBPS/content.opf"], "<dc:date", "no dates unless given")
+eq(Api.parse_newest_revision({ query = { pages = { ["1"] = { revisions = { { timestamp = "2026-12-30T14:02:11Z" } } }, ["2"] = { revisions = { { timestamp = "2025-01-01T00:00:00Z" } } } } } }), "2026-12-30T14:02:11Z", "the newest revision")
+has(Api.revisions_url("en", { 5, 7 }), "revids=5%7C7", "revisions_url asks for the revision ids")
 
 -- grouped TOC: a group label is a top-level entry, its pages one level below
 b.pages[2].group = "Parts of Frankfurt"
@@ -471,12 +569,6 @@ lacks(b.pages[1].body, "images/img00001", "drop_images")
 
 -- translations (wvgettext + l10n/*.po)
 local Gettext = require("wvgettext")
-local function read(path)
-    local f = assert(io.open(path, "rb"))
-    local s = f:read("*a")
-    f:close()
-    return s
-end
 local po = Gettext.parse_po('# c\nmsgid ""\nmsgstr ""\n"Language: xx\\n"\n\nmsgid "A \\"quoted\\"\\nline"\nmsgstr "Eine "\n"Zeile\\n"\n\n#, fuzzy\nmsgid "Fuzzy"\nmsgstr "Unscharf"\n\nmsgid "Open"\nmsgstr ""\n\nmsgid "%1 page"\nmsgid_plural "%1 pages"\nmsgstr[0] "%1 Seite"\nmsgstr[1] "%1 Seiten"\n')
 eq(po['A "quoted"\nline'], "Eine Zeile\n", "po: escapes and continuation lines")
 eq(po["Fuzzy"], nil, "po: fuzzy entries are left out")
@@ -502,78 +594,16 @@ eq(Gettext.ngettext("%1 page", "%1 pages", 2), "%1 pages", "English plural")
 Gettext.use("ja", plugin)
 eq(Gettext("Cancel"), "Cancel", "a language without catalog stays English")
 
--- every string of the plugin is in every catalog, and no catalog has strings the plugin no longer has
-local function literal_at(src, pos) -- pos at the opening quote
-    local i, buf = pos + 1, {}
-    while true do
-        local c = src:sub(i, i)
-        if c == "" then error("unterminated string") end
-        if c == "\\" then
-            local n = src:sub(i + 1, i + 1)
-            buf[#buf + 1] = n == "n" and "\n" or n == "t" and "\t" or n
-            i = i + 2
-        elseif c == '"' then
-            return table.concat(buf), i + 1
-        else
-            buf[#buf + 1] = c
-            i = i + 1
-        end
-    end
-end
-local source_ids, plural_ids = {}, {}
-for _, name in ipairs({ "main.lua", "wvdownload.lua", "wvprogress.lua" }) do
-    local src = read(plugin .. "/" .. name)
-    local init = 1
-    while true do
-        local s, e, n = src:find('[^%w_%.](N?)_%(%s*"', init)
-        if not s then break end
-        local id, after = literal_at(src, e)
-        if n == "N" then
-            local plural = literal_at(src, select(2, src:find('^%s*,%s*"', after)))
-            plural_ids[id] = plural
-        end
-        source_ids[id] = true
-        init = after
-    end
-end
-local NOT_TRANSLATED = { ["Wikivoyage"] = true, ["Wikivoyage %1"] = true, ["OK"] = true }
-local function placeholders(s)
-    local list = {}
-    for p in s:gmatch("%%%d") do list[#list + 1] = p end
-    table.sort(list)
-    return table.concat(list, " ")
-end
-local n_ids = 0
-for _ in pairs(source_ids) do n_ids = n_ids + 1 end
-eq(n_ids > 100, true, "the plugin has translatable strings (" .. n_ids .. ")")
-for _, code in ipairs({ "de", "es", "fr", "it", "pl", "pt", "nl" }) do
-    local cat = Gettext.parse_po(read(plugin .. "/l10n/" .. code .. ".po"))
-    local missing, wrong, stale = {}, {}, {}
-    for id in pairs(source_ids) do
-        local tr = cat[id]
-        if not NOT_TRANSLATED[id] then
-            if tr == nil then
-                missing[#missing + 1] = id
-            elseif plural_ids[id] then
-                local want = code == "pl" and 3 or 2
-                if type(tr) ~= "table" or #tr ~= want then
-                    wrong[#wrong + 1] = id
-                else
-                    for _f, form in ipairs(tr) do
-                        if placeholders(form) ~= placeholders(id) and placeholders(form) ~= placeholders(plural_ids[id]) then wrong[#wrong + 1] = id end
-                    end
-                end
-            elseif type(tr) ~= "string" or placeholders(tr) ~= placeholders(id) or select(2, tr:gsub("\n", "")) ~= select(2, id:gsub("\n", "")) then
-                wrong[#wrong + 1] = id
-            end
-        end
-    end
-    for id in pairs(cat) do
-        if not source_ids[id] then stale[#stale + 1] = id end
-    end
-    eq(table.concat(missing, " | "), "", code .. ": no untranslated string")
-    eq(table.concat(wrong, " | "), "", code .. ": placeholders, lines and plural forms match the English text")
-    eq(table.concat(stale, " | "), "", code .. ": no string the plugin does not have")
+-- every string of the plugin is in every catalog, and no catalog has strings the plugin no longer has (scripts/l10n.lua)
+local L10n = dofile((arg[0]:gsub("tests/[^/]*$", "")) .. "scripts/l10n.lua")
+L10n.plugin = plugin
+local strings = L10n.extract()
+eq(#strings > 100, true, "the plugin has translatable strings (" .. #strings .. ")")
+for _, code in ipairs(L10n.LANGUAGES) do
+    local r = L10n.check_language(code, strings)
+    eq(table.concat(r.missing, " | "), "", code .. ": no untranslated string")
+    eq(table.concat(r.wrong, " | "), "", code .. ": placeholders, lines and plural forms match the English text")
+    eq(table.concat(r.stale, " | "), "", code .. ": no string the plugin does not have")
 end
 Gettext.use(nil, nil)
 

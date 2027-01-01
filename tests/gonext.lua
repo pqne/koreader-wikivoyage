@@ -15,7 +15,7 @@ local failed = 0
 for _, lang in ipairs({ "en", "de", "es", "fr", "it", "pl", "pt", "nl" }) do
     local page, err = Download.fetch_page(lang, cities[lang], false)
     local go_next
-    if page then go_next = select(2, Download.candidates(page, lang)) end
+    if page then go_next = require("wvgroups").candidates(page, lang).around end
     local ok = go_next and #go_next >= 2
     if not ok then failed = failed + 1 end
     print(string.format("%s %s %-9s go next: %s", ok and "ok  " or "FAIL", lang, cities[lang],
