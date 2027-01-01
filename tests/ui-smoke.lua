@@ -63,6 +63,36 @@ do
     bb:writePNG(outdir .. "/ui-about.png")
     print("ok   about:", viewer.text:match("^[^\n]*"))
 end
+-- the subtitles are one line between the title bar's icons: the fixed ones fit in every language (with a tenth to spare
+-- for other screens and fonts)
+do
+    local TextWidget = require("ui/widget/textwidget")
+    local sub = wv.menu.title_bar.subtitle_widget
+    local room = math.floor(sub.max_width * 0.9)
+    local subtitles = { "Downloads only what changed.", "%1 related pages", "No linked pages" }
+    local texts = { en = subtitles }
+    for path in io.popen('ls "' .. plugin .. '/l10n"'):lines() do
+        local lang = path:match("^(%a+)%.po$")
+        if lang then
+            local po = io.open(plugin .. "/l10n/" .. path):read("*a")
+            texts[lang] = {}
+            for _i, id in ipairs(subtitles) do
+                local str = po:match('\nmsgid "' .. id:gsub("%p", "%%%0") .. '"\nmsgstr "([^"]*)"')
+                texts[lang][#texts[lang] + 1] = str ~= "" and str or id
+            end
+        end
+    end
+    local too_long = {}
+    for lang, list in pairs(texts) do
+        for _i, text in ipairs(list) do
+            local w = TextWidget:new{ text = text:gsub("%%1", "999"), face = sub.face }
+            if w:getSize().w > room then too_long[#too_long + 1] = lang .. ": " .. text end
+            w:free()
+        end
+    end
+    assert(#too_long == 0, "subtitles too long for the title bar (" .. room .. " px): " .. table.concat(too_long, " | "))
+    print("ok   the subtitles fit in the title bar in every language (" .. room .. " px)")
+end
 -- the photo size (shown with photos on): fit this screen by default, tapping cycles through the sizes
 do
     local function item(prefix)

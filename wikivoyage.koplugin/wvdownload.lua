@@ -12,6 +12,8 @@ local Html = require("wvhtml")
 local Net = require("wvnet")
 local ButtonDialog = require("ui/widget/buttondialog")
 local Trapper = require("ui/trapper")
+local ffiutil = require("ffi/util")
+local lfs = require("libs/libkoreader-lfs")
 local UIManager = require("ui/uimanager")
 local logger = require("logger")
 local time = require("ui/time")
@@ -25,9 +27,31 @@ local Download = {}
 
 -- Requests in a subprocess --------------------------------------------------------------------------------------------------
 
+-- Runs task in a Trapper subprocess. Trapper says "not completed" both when the user cancelled (the Cancel button ends the
+-- request) and when the subprocess could not be started at all (fork failed, e.g. no memory left; Trapper does not log it).
+-- Only the first one is a cancel: the second is tried once more after a garbage collection, then reported as an error.
+-- Returns true, results... | false (cancelled) | nil (could not start).
+local function pack(...) return { n = select("#", ...), ... } end
+
+local function subprocess(task, trap, simple_string)
+    trap = trap or Trapper.current_widget
+    for attempt = 1, 2 do
+        local result = pack(Trapper:dismissableRunInSubprocess(task, trap, simple_string))
+        if result[1] then return unpack(result, 1, result.n) end
+        if type(trap) ~= "table" or not trap.isCancelled or trap:isCancelled() then return false end
+        logger.warn("wikivoyage: a request could not start in the background (try", attempt, "of 2, Lua memory",
+            math.floor(collectgarbage("count")), "KB)")
+        collectgarbage("collect")
+    end
+    return nil
+end
+
+local NOT_STARTED = "could not start a request (memory full?)"
+
 -- task() returns true, results... or false, error. Returns the results | nil, error | nil, nil when cancelled.
 local function run_task(task, trap)
-    local completed, ok, a, b = Trapper:dismissableRunInSubprocess(task, trap or Trapper.current_widget)
+    local completed, ok, a, b = subprocess(task, trap)
+    if completed == nil then return nil, NOT_STARTED end
     if not completed then return nil, nil end
     if ok then return a, b end
     return nil, a or _("Unknown error")
@@ -38,10 +62,11 @@ local ERR_PREFIX = "\0ERR:"
 -- The same for bytes (photos): they come back from the subprocess as a plain string, without serialization.
 -- task() returns bytes or nil, reason. Returns bytes | nil, reason | nil, nil, true when cancelled.
 local function run_bytes(task, trap)
-    local completed, data = Trapper:dismissableRunInSubprocess(function()
+    local completed, data = subprocess(function()
         local body, err = task()
         return body or (ERR_PREFIX .. tostring(err))
-    end, trap or Trapper.current_widget, true)
+    end, trap, true)
+    if completed == nil then return nil, NOT_STARTED end
     if not completed then return nil, nil, true end
     if type(data) == "string" and data ~= "" then
         if data:sub(1, #ERR_PREFIX) == ERR_PREFIX then return nil, data:sub(#ERR_PREFIX + 1) end
@@ -415,6 +440,77 @@ local function add_nested_parts(job)
     return true
 end
 
+-- Photos are kept on disk while a book is made: in memory they would add up (about 115 MB for Kraków at 960 px) until
+-- KOReader can no longer start the subprocess of a request. The cache of a download (kept for a retry) has its own folder
+-- under the scratch folder; a new download removes the folders of earlier ones. cache.images = { [address] = file }.
+local PHOTO_FOLDER = "wikivoyage-photos"
+
+local function photo_dir(job)
+    local cache = job.cache
+    if not cache.dir then
+        local parent = (job.opts.tmp_dir or job.opts.dir) .. "/" .. PHOTO_FOLDER
+        if lfs.attributes(parent, "mode") == "directory" then ffiutil.purgeDir(parent) end
+        lfs.mkdir(parent)
+        cache.dir = string.format("%s/%d-%d", parent, os.time(), math.random(1e6))
+        lfs.mkdir(cache.dir)
+        cache.photo_count = 0
+    end
+    return cache.dir
+end
+
+-- Keeps one photo on disk; returns its file (nil when it cannot be written).
+local function store_photo(job, data)
+    local dir = photo_dir(job)
+    job.cache.photo_count = job.cache.photo_count + 1
+    local file = string.format("%s/%d", dir, job.cache.photo_count)
+    local f = io.open(file, "wb")
+    if not f then return nil end
+    local ok = f:write(data)
+    f:close()
+    if not ok then os.remove(file) return nil end
+    return file
+end
+
+-- The photo of this address in the cache, if its file is still there.
+local function stored_photo(job, src)
+    local file = job.cache.images[src]
+    if file and lfs.attributes(file, "mode") == "file" then return file end
+    return nil
+end
+
+-- Removes the photos of a download once its book is complete (an incomplete one keeps them for a retry).
+local function drop_photo_dir(job)
+    if job.cache.dir then
+        ffiutil.purgeDir(job.cache.dir)
+        job.cache.dir, job.cache.images = nil, {}
+    end
+end
+
+-- A refresh takes the photos of the old book (cache.from_book = { path =, images = { [address] = path in the book } }):
+-- the ones this book needs are copied out of it in one pass, when it is clear that the book is made again.
+local function take_book_photos(job)
+    local from = job.cache.from_book
+    if not from then return end
+    job.cache.from_book = nil
+    local wanted = {}
+    for _i, img in ipairs(job.bundle.images) do
+        local in_book = from.images[img.src]
+        if in_book and not job.left_out[img.path] and not stored_photo(job, img.src) then wanted["OEBPS/" .. in_book] = img.src end
+    end
+    if next(wanted) == nil then return end
+    local Archiver = require("ffi/archiver")
+    local reader = Archiver.Reader:new()
+    if not reader:open(from.path) then return end
+    for entry in reader:iterate() do
+        local src = wanted[entry.path]
+        if src then
+            local data = reader:extractToMemory(entry.path)
+            job.cache.images[src] = data and store_photo(job, data) or nil
+        end
+    end
+    reader:close()
+end
+
 -- Step 3: the photos (after the pages are processed, which collects them). Returns false when cancelled.
 local function fetch_photos(job)
     local bundle, progress, opts = job.bundle, job.progress, job.opts
@@ -442,61 +538,82 @@ local function fetch_photos(job)
     local n_left_out = 0
     for _k in pairs(job.left_out) do n_left_out = n_left_out + 1 end
     local n_fetch = #images - n_left_out
+    take_book_photos(job)
     -- the real number of photos replaces the guess
     local unit = PHOTO_UNITS
     progress:addTotal(n_fetch * unit - job.shares.photos)
     job.shares.photos = n_fetch * unit
     local fetched, photo_seconds, photos_timed, calibrated = 0, 0, 0, false
-    local function skip_rest(from)
-        if Trapper:confirm(_("Download interrupted.\nCreate the book without the remaining photos?"), _("Cancel"), _("Create")) then
+    -- The user stopped the download at photo number `from`: resume it (that photo again), create the book without the
+    -- photos not fetched yet, or cancel. Returns "resume" | "create" | "cancel"; closing the question resumes.
+    local function stopped(from)
+        local answer = Download.choose(_("Download interrupted.\nResume it, or create the book without the remaining photos?"),
+            { { _("Resume download"), "resume" }, { _("Create without them"), "create" }, { _("Cancel"), "cancel" } })
+        if answer == "create" then
             for j = from, #images do
                 if not job.left_out[images[j].path] then job.failed_images[images[j].path] = true end
             end
-            progress:resume()
-            return true
         end
-        return false
+        if answer ~= "cancel" then progress:resume() end
+        return answer
     end
-    for i, img in ipairs(images) do
+    -- one photo from the cache or the network: its file | nil, reason, cancelled
+    local function fetch_one(img)
+        local file = stored_photo(job, img.src)
+        if file then return file end
+        local started = time.to_s(time.now())
+        local data, reason, cancelled = fetch_image(img.src, img.fallback, job.trap)
+        release(job.trap)
+        if not data then return nil, reason, cancelled end
+        photo_seconds = photo_seconds + (time.to_s(time.now()) - started)
+        photos_timed = photos_timed + 1
+        job.downloaded_images = job.downloaded_images + 1
+        file = store_photo(job, data)
+        if not file then return nil, "cannot write the photo" end
+        job.cache.images[img.src] = file
+        return file
+    end
+    -- answer: "go" (not stopped) or the answer to the question after a stop; again: fetch the same photo once more
+    local i = 1
+    while i <= #images do
+        local img, again = images[i], false
         if not job.left_out[img.path] then
-            fetched = fetched + 1
-            if not progress:setLabel(T(_("Photo %1 / %2"), fetched, n_fetch)) then
-                if skip_rest(i) then break end
-                return false
-            end
-            local data, reason, cancelled = job.cache.images[img.src], nil, nil
-            if not data then
-                local started = time.to_s(time.now())
-                data, reason, cancelled = fetch_image(img.src, img.fallback, job.trap)
-                release(job.trap)
-                if data then
-                    job.cache.images[img.src] = data
-                    photo_seconds = photo_seconds + (time.to_s(time.now()) - started)
-                    photos_timed = photos_timed + 1
-                    job.downloaded_images = job.downloaded_images + 1
+            local answer = progress:setLabel(T(_("Photo %1 / %2"), fetched + 1, n_fetch)) and "go" or stopped(i)
+            local file, reason, cancelled
+            if answer == "go" or answer == "resume" then
+                file, reason, cancelled = fetch_one(img)
+                if not file and (cancelled or progress:isCancelled()) then
+                    answer = stopped(i)
+                    again = answer == "resume" -- the same photo once more
                 end
             end
-            if data then
-                img.data = data
-            elseif cancelled or progress:isCancelled() then
-                if skip_rest(i) then break end
-                return false
-            else
-                job.failed_images[img.path] = true
-                job.reasons[reason or "unknown"] = true
-            end
-            spend(job, unit)
-            if not calibrated and photos_timed >= 4 and job.pages_timed >= 1 and job.page_seconds > 0 then
-                calibrated = true
-                local ratio = (photo_seconds / photos_timed) / (job.page_seconds / job.pages_timed)
-                local new_unit = PAGE_UNITS * math.max(0.15, math.min(2, ratio))
-                logger.info("wikivoyage: a photo takes", string.format("%.2f", ratio), "times as long as a page; unit", new_unit)
-                local delta = (n_fetch - fetched) * (new_unit - unit)
-                progress:addTotal(delta)
-                job.shares.photos = job.shares.photos + delta
-                unit = new_unit
+            if answer == "cancel" then return false end
+            if answer == "create" then break end
+            if not again then
+                if file then
+                    img.stored = file
+                else
+                    job.failed_images[img.path] = true
+                    job.reasons[reason or "unknown"] = true
+                end
+                fetched = fetched + 1
+                spend(job, unit)
+                if fetched % 50 == 0 then
+                    logger.info("wikivoyage: photo", fetched, "of", n_fetch, "- Lua memory", math.floor(collectgarbage("count") / 1024), "MB")
+                end
+                if not calibrated and photos_timed >= 4 and job.pages_timed >= 1 and job.page_seconds > 0 then
+                    calibrated = true
+                    local ratio = (photo_seconds / photos_timed) / (job.page_seconds / job.pages_timed)
+                    local new_unit = PAGE_UNITS * math.max(0.15, math.min(2, ratio))
+                    logger.info("wikivoyage: a photo takes", string.format("%.2f", ratio), "times as long as a page; unit", new_unit)
+                    local delta = (n_fetch - fetched) * (new_unit - unit)
+                    progress:addTotal(delta)
+                    job.shares.photos = job.shares.photos + delta
+                    unit = new_unit
+                end
             end
         end
+        if not again then i = i + 1 end
     end
     finish_share(job, job.shares.photos)
     local dropped = {}
@@ -601,7 +718,7 @@ local function book_data(job)
     end
     local images = {}
     for _i, img in ipairs(job.bundle.images) do
-        if img.data then images[img.src] = img.path end
+        if img.stored then images[img.src] = img.path end
     end
     return rapidjson.encode({
         format = BOOK_FORMAT, lang = job.lang, root_title = job.root.title, images_on = opts.images and true or false,
@@ -779,6 +896,8 @@ function Download.run(root, groups, opts)
 
     local n_failed_images, n_left_out = 0, 0
     for _k in pairs(job.failed_images) do n_failed_images = n_failed_images + 1 end
+    -- a book with missing photos or pages keeps the photos on disk for "Retry now" (the next download removes them)
+    if n_failed_images == 0 and #job.failed_pages == 0 then drop_photo_dir(job) end
     for _k in pairs(job.left_out) do n_left_out = n_left_out + 1 end
     local reasons = {}
     for r in pairs(job.reasons) do reasons[#reasons + 1] = r end
@@ -817,22 +936,6 @@ function Download.read_book_data(path)
         return nil, _("This guide was saved with an older version of the plugin and cannot be refreshed. Save it again from Wikivoyage.")
     end
     return data
-end
-
--- The photos of a book: { address = bytes } for the addresses in images ({ address = path in the book }).
-local function read_book_photos(path, images)
-    local Archiver = require("ffi/archiver")
-    local address_of = {}
-    for src, file in pairs(images or {}) do address_of["OEBPS/" .. file] = src end
-    local photos = {}
-    local reader = Archiver.Reader:new()
-    if not reader:open(path) then return photos end
-    for entry in reader:iterate() do
-        local src = address_of[entry.path]
-        if src then photos[src] = reader:extractToMemory(entry.path) end
-    end
-    reader:close()
-    return photos
 end
 
 -- The settings that shape a book as menu lines ("Photos per page: 40"), the same texts on the start screen and in the
@@ -931,7 +1034,7 @@ function Download.refresh(path, opts)
         progress:resume()
     end
     if not progress:setLabel(_("Reading the photos of the guide…")) then return nil end
-    if not older(version, REFETCH_PHOTOS_BEFORE) then cache.images = read_book_photos(path, data.images) end
+    if not older(version, REFETCH_PHOTOS_BEFORE) then cache.from_book = { path = path, images = data.images or {} } end
     return Download.run(root, groups, {
         lang = lang, dir = path:match("^(.*)/[^/]*$") or ".", path = path, tmp_dir = opts.tmp_dir, images = used.images,
         photo_width = used.photo_width or nil,

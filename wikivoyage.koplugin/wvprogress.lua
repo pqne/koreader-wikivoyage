@@ -3,6 +3,9 @@
 --
 -- The dialog also works as the "trap widget" of Trapper:dismissableRunInSubprocess: while a request runs in the background,
 -- tapping Cancel calls `dismiss_callback`, which stops that request. Between requests the cancellation is a flag.
+--
+-- While a download runs the device stays awake: the dialog counts as the user's activity (like a tap) every 30 seconds, so
+-- auto-suspend, the Kindle's own sleep timer and auto-dim wait, and standby (Kobo) is prevented while the dialog is shown.
 
 local Blitbuffer = require("ffi/blitbuffer")
 local Button = require("ui/widget/button")
@@ -18,6 +21,7 @@ local TitleBar = require("ui/widget/titlebar")
 local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
+local logger = require("logger")
 local time = require("ui/time")
 local _ = require("wvgettext")
 local Screen = Device.screen
@@ -58,7 +62,7 @@ function Progress:init()
     }
     self.cancel_button = Button:new{
         text = _("Cancel"),
-        callback = function() self:cancel() end,
+        callback = function() self:cancel("the Cancel button") end,
         width = math.floor(inner * 0.5),
         padding_v = Screen:scaleBySize(6),
         show_parent = self,
@@ -93,10 +97,28 @@ end
 function Progress:show()
     UIManager:show(self, "ui")
     UIManager:forceRePaint()
+    if not self._standby_prevented then
+        self._standby_prevented = true
+        UIManager:preventStandby()
+    end
 end
 
 function Progress:close()
     UIManager:close(self)
+    if self._standby_prevented then
+        self._standby_prevented = false
+        UIManager:allowStandby()
+    end
+end
+
+local KEEP_AWAKE_SECONDS = 30
+
+-- The download counts as activity (see the top): called with every step of the bar.
+local function keep_awake(self)
+    local now = time.to_s(time.now())
+    if self._last_awake and now - self._last_awake < KEEP_AWAKE_SECONDS then return end
+    self._last_awake = now
+    UIManager.event_hook:execute("InputEvent")
 end
 
 -- The bar shows the work done so far, then the rest of the bar stands for the remaining work: when the total changes (the
@@ -120,6 +142,7 @@ function Progress:fraction()
 end
 
 function Progress:redraw()
+    keep_awake(self)
     self.bar:setPercentage(fraction(self))
     local now = time.to_s(time.now())
     if now - self._last_redraw < self.redraw_interval then return end
@@ -141,6 +164,7 @@ end
 
 -- Shows the current step; returns false once the user has cancelled.
 function Progress:setLabel(text)
+    keep_awake(self)
     -- a new widget each time: TextWidget cuts a too long text with an ellipsis only when it is built
     self.label:free()
     self.label = TextWidget:new{
@@ -171,8 +195,10 @@ function Progress:isCancelled()
     return self._cancelled
 end
 
-function Progress:cancel()
+-- source: what stopped the download, for the log (so that a stop nobody remembers can be explained)
+function Progress:cancel(source)
     if self._cancelled then return end
+    logger.info("wikivoyage: download stopped by", source or "the plugin")
     self._cancelled = true
     self.cancel_button:setText(_("Stopping…"), self.cancel_button.width)
     self.cancel_button:disable()
@@ -184,8 +210,13 @@ function Progress:cancel()
 end
 
 Progress.onClose = function(self)
-    self:cancel()
+    self:cancel("a Close event (Back key, power off or reboot)")
     return true
 end
+
+-- What happens to the device while the dialog is open goes into the log too (a download that fails after a sleep).
+function Progress:onSuspend() logger.info("wikivoyage: the device goes to sleep during the download") end
+function Progress:onResume() logger.info("wikivoyage: the device woke up during the download") end
+function Progress:onNetworkDisconnected() logger.info("wikivoyage: the network went away during the download") end
 
 return Progress

@@ -78,7 +78,7 @@ msgstr ""
 msgid "Refresh all %1 guides"
 msgstr ""
 
-msgid "A refresh makes the same guide as a new download with the same choice, but downloads only pages and photos that are new or changed."
+msgid "Downloads only what changed."
 msgstr ""
 
 msgid "No saved guides in %1"
@@ -173,7 +173,7 @@ msgstr ""
 msgid "Choose which linked pages to save…"
 msgstr ""
 
-msgid "%1 related pages below. Tap one to open it."
+msgid "%1 related pages"
 msgstr ""
 
 msgid "No linked pages"
@@ -388,10 +388,13 @@ msgstr ""
 msgid "This book has %1 photos, but your photo limit (%2) allows %3.\n\nDownload all %1 photos? The limits can be changed on the Wikivoyage start screen."
 msgstr ""
 
-msgid "Download interrupted.\nCreate the book without the remaining photos?"
+msgid "Download interrupted.\nResume it, or create the book without the remaining photos?"
 msgstr ""
 
-msgid "Create"
+msgid "Resume download"
+msgstr ""
+
+msgid "Create without them"
 msgstr ""
 
 msgid "Photo %1 / %2"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0
+- Fixed: large downloads (many photos at L or XL) could stop with "Download interrupted" without anyone tapping Cancel. Photos were kept in memory until the book was written, and when memory ran short the plugin took the failed start of a request for a cancel. Photos now go to disk as they arrive, and a request that cannot start is tried again or counted as a failed photo, while the download goes on.
+- A stopped download offers "Resume download" besides creating the book without the remaining photos.
+- The device stays awake while a download runs (no auto-suspend or sleep in the middle of it).
+- "Retry now" after missing photos downloads only those photos.
+- Shorter subtitles that fit the title bar in every language; the start screen has none (the save folder has its own entry).
+- The log (crash.log) notes what stopped a download, sleep or network loss during one, and every 50 photos the memory in use.
+
 ## 0.13.0
 - Photo size setting on the start screen: S (330 px), M (500 px, the size until now), L (960 px), XL (1280 px) or fit this screen (the default: the size that suits the device, e.g. 960 px on a 300 dpi Kindle). Larger photos make larger books (about 230 KB per photo at 960 px instead of 70 KB at 500 px).
 - A refresh asks when the guide's photo size differs from the current one; with the current size the photos are downloaded again.

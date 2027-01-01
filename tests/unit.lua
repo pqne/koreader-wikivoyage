@@ -460,10 +460,27 @@ has(b.pages[2].body, '<a href="p001.html">gone</a>', "a jump to a missing place 
 has(b.pages[2].body, '<a href="#Eat">eat</a>', "a jump within the page to a place that exists stays")
 has(b.pages[2].body, '<a class="nolink">clip joints</a>', "a jump within the page to a missing place becomes plain text")
 has(b.pages[1].body, '<a href="p002.html#Eat">Alt</a>', "a jump to a place that exists in another page stays")
-b.images[1].data = "PNGDATA"
+local photo_file = os.tmpname()
+do local fh = io.open(photo_file, "wb"); fh:write("PNGDATA"); fh:close() end
+b.images[1].stored = photo_file
 local files = Epub.build(b, { saved = "2026-12-30", title = "Frankfurt (Wikivoyage EN)" })
 local by_path = {}
-for _, fl in ipairs(files) do by_path[fl.path] = fl.data end
+for _, fl in ipairs(files) do by_path[fl.path] = fl.data or fl.source end
+eq(by_path["OEBPS/images/img00001.jpg"], photo_file, "a photo goes into the book from its file on disk")
+do
+    local written = {}
+    local Fake = { Writer = { new = function()
+        return { open = function() return true end, setZipCompression = function() end, close = function() end,
+            addFileFromMemory = function(_, path, data) written[path] = data end }
+    end } }
+    local book = os.tmpname()
+    local tmp = book:gsub("([^/]*)$", ".%1.tmp") -- what the writer would have made
+    do local fh = io.open(tmp, "wb"); fh:close() end
+    local ok = Epub.write(files, book, Fake)
+    os.remove(book)
+    eq(ok and written["OEBPS/images/img00001.jpg"], "PNGDATA", "Epub.write reads a photo from its file")
+end
+os.remove(photo_file)
 for _, name in ipairs({ "META-INF/container.xml", "OEBPS/content.opf", "OEBPS/toc.ncx", "OEBPS/index.html", "OEBPS/p001.html", "OEBPS/p002.html", "OEBPS/stylesheet.css", "OEBPS/images/img00001.jpg" }) do
     eq(by_path[name] ~= nil, true, "epub has " .. name)
 end

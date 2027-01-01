@@ -95,6 +95,20 @@ if images then
     Net.fetch_image = real
     local _, retried = Download.run(root, groups, { lang = lang, dir = outdir, images = true, cache = cache })
     check(retried and retried.failed_images == 0, "a retry with the cache fetches the missing photos")
+    -- one photo fails (in both sizes): the book is made without it, and a retry fetches only that photo
+    local function photo_key(url) return (url:gsub("/%d+px%-", "/", 1)) end
+    local failing
+    Net.fetch_image = function(url)
+        failing = failing or photo_key(url)
+        if photo_key(url) == failing then return nil, "rate limit (HTTP 429)" end
+        return real(url)
+    end
+    local one_cache = { pages = {}, images = {} }
+    local _, one = Download.run(root, groups, { lang = lang, dir = outdir, images = true, cache = one_cache })
+    Net.fetch_image = real
+    local _, again = Download.run(root, groups, { lang = lang, dir = outdir, images = true, cache = one_cache })
+    check(one and one.failed_images == 1 and again and again.failed_images == 0 and again.downloaded_images == 1,
+        "'Retry now' after one failed photo downloads only that photo (" .. tostring(again and again.downloaded_images) .. ")")
 end
 
 -- the photo limits: over the limit the user is asked; "only N" leaves the rest out, "all" downloads everything
@@ -114,6 +128,86 @@ if images then
     local _, all = Download.run(root, groups, { lang = lang, dir = outdir, images = true, max_photos_page = 2, progress = progress })
     check(all.left_out_images == 0 and all.images > limited.images, "'all' downloads every photo")
     Download.choose = real_choose
+end
+
+-- the user stops the download at a photo: "resume" goes on with that photo, "create" makes the book without the rest
+if images then
+    -- and while it runs the device counts as in use (what keeps auto-suspend and the Kindle's sleep timer waiting)
+    local UIManager = require("ui/uimanager")
+    local activity = 0
+    local function count_activity() activity = activity + 1 end
+    UIManager.event_hook:register("InputEvent", count_activity)
+    progress._last_awake = nil
+    local real_choose, real_label = Download.choose, progress.setLabel
+    local function stop_at(n, answer)
+        local stopped_once, asked = false, nil
+        progress.setLabel = function(self, text)
+            if not stopped_once and text:match("^Photo (%d+) /") == tostring(n) then
+                stopped_once = true
+                self:cancel() -- as the Cancel button does
+            end
+            return real_label(self, text)
+        end
+        Download.choose = function(text, options)
+            if text:find("interrupted", 1, true) then
+                asked = text
+                for _i, o in ipairs(options) do
+                    if o[2] == answer then return answer end
+                end
+            end
+            return options[1][2]
+        end
+        local _, stats = Download.run(root, groups, { lang = lang, dir = outdir, images = true, progress = progress })
+        progress.setLabel, Download.choose = real_label, real_choose
+        return stats, asked
+    end
+    local resumed, asked = stop_at(5, "resume")
+    check(asked and resumed and resumed.failed_images == 0 and resumed.images > 5,
+        "after a stop 'resume download' fetches every photo (" .. tostring(resumed and resumed.images) .. ")")
+    local created = stop_at(5, "create")
+    check(created and created.images == 4 and created.failed_images == resumed.images - 4,
+        "'create without them' makes the book with the photos fetched so far (" .. tostring(created and created.images) .. ")")
+    local gone = stop_at(5, "cancel")
+    progress:resume()
+    check(gone == nil, "'cancel' ends the download without a book")
+    -- a request that cannot start (fork failed, e.g. memory full) is not a cancel: it is tried again, else the photo fails
+    do
+        local Trapper = require("ui/trapper")
+        local real_run = Trapper.dismissableRunInSubprocess
+        local fails, fail_left, at_photo, interrupted = 0, 0, nil, false
+        progress.setLabel = function(self, text)
+            if at_photo and text:match("^Photo (%d+) /") == tostring(at_photo) then at_photo, fail_left = nil, fails end
+            return real_label(self, text)
+        end
+        Trapper.dismissableRunInSubprocess = function(self, ...)
+            if fail_left > 0 then fail_left = fail_left - 1; return false end
+            return real_run(self, ...)
+        end
+        Download.choose = function(text, options)
+            if text:find("interrupted", 1, true) then interrupted = true end
+            return options[1][2]
+        end
+        fails, at_photo = 1, 3
+        local _, once = Download.run(root, groups, { lang = lang, dir = outdir, images = true, progress = progress })
+        check(once and once.failed_images == 0 and not interrupted, "a request that could not start is tried again, not taken for a cancel")
+        -- the photos are kept on disk while the book is made, and removed once the book is complete
+        local left = 0
+        for name in lfs.dir(outdir .. "/wikivoyage-photos") do
+            if name ~= "." and name ~= ".." then left = left + 1 end
+        end
+        check(left == 0, "no photos are left on disk after a complete book")
+        fails, at_photo = 2, 3
+        local _, twice = Download.run(root, groups, { lang = lang, dir = outdir, images = true, progress = progress })
+        check(twice and twice.failed_images == 1 and not interrupted and table.concat(twice.reasons, ","):find("could not start", 1, true),
+            "twice not started: that photo fails with its reason, the download goes on (" .. table.concat(twice and twice.reasons or {}, ",") .. ")")
+        Trapper.dismissableRunInSubprocess, progress.setLabel, Download.choose = real_run, real_label, real_choose
+    end
+    UIManager.event_hook:unregister("InputEvent", count_activity)
+    check(activity > 0, "a running download counts as activity, so the device does not fall asleep (" .. activity .. " times)")
+    progress:show()
+    local prevented = UIManager._prevent_standby_count
+    progress:close()
+    check(UIManager._prevent_standby_count == prevented - 1, "the progress dialog prevents standby while it is shown")
 end
 
 -- refresh: the book keeps how its pages were chosen, its pages and its photos; a refresh makes the same book as a new download

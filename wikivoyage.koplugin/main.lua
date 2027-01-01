@@ -394,7 +394,8 @@ function Wikivoyage:viewHome()
         text = _("About"),
         callback = function() self:showAbout() end,
     })
-    self:setItems(_("Wikivoyage"), items, T(_("Guides are saved as EPUB in %1"), filemanagerutil.abbreviate(self:saveDir())))
+    -- no subtitle: the save folder has its own entry, which has the whole width (the subtitle is one short line)
+    self:setItems(_("Wikivoyage"), items)
 end
 
 -- What the plugin is, its version, where the content comes from, the licenses and the project page.
@@ -431,7 +432,7 @@ function Wikivoyage:viewGuides()
         table.insert(items, { text = g.name, callback = function() self:refreshGuides({ g.path }) end })
     end
     local subtitle = #guides > 0
-        and _("A refresh makes the same guide as a new download with the same choice, but downloads only pages and photos that are new or changed.")
+        and _("Downloads only what changed.")
         or T(_("No saved guides in %1"), filemanagerutil.abbreviate(self:saveDir()))
     self:setItems(_("Refresh saved guides"), items, subtitle)
 end
@@ -641,7 +642,7 @@ function Wikivoyage:viewPage(page)
     for _, t in ipairs(all) do
         table.insert(items, { text = t, mandatory = "›", callback = function() self:openPage(t) end })
     end
-    local subtitle = #all > 0 and T(_("%1 related pages below. Tap one to open it."), #all) or _("No linked pages")
+    local subtitle = #all > 0 and T(_("%1 related pages"), #all) or _("No linked pages")
     self:setItems(page.title, items, subtitle)
 end
 

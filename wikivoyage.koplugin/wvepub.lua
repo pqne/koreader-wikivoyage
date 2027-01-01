@@ -211,7 +211,7 @@ local function credits_page(bundle, opts)
     add(paragraph(about.update))
     local photos = {}
     for _, img in ipairs(bundle.images) do
-        if img.data and img.file then photos[#photos + 1] = img.file end
+        if img.stored and img.file then photos[#photos + 1] = img.file end
     end
     if #photos > 0 then
         add(string.format("<h3>%s</h3>", Html.escape(s.photos or "Photos")))
@@ -235,6 +235,10 @@ function Epub.build(bundle, opts)
     local files = {}
     local function add(path, data, store)
         files[#files + 1] = { path = path, data = data, store = store or false }
+    end
+    -- a file on disk (a photo, img.stored): read only while the book is written, one at a time
+    local function add_file(path, source, store)
+        files[#files + 1] = { path = path, source = source, store = store or false }
     end
 
     add("META-INF/container.xml", [[<?xml version="1.0"?>
@@ -293,9 +297,9 @@ function Epub.build(bundle, opts)
     add("OEBPS/credits.html", credits_page(bundle, opts))
 
     for i, img in ipairs(bundle.images) do
-        if img.data then
+        if img.stored then
             manifest[#manifest + 1] = string.format('<item id="img%d" href="%s" media-type="%s"/>', i, img.path, img.mime)
-            add("OEBPS/" .. img.path, img.data, img.mime ~= "image/svg+xml")
+            add_file("OEBPS/" .. img.path, img.stored, img.mime ~= "image/svg+xml")
         end
     end
 
@@ -342,7 +346,8 @@ function Epub.build(bundle, opts)
     return files
 end
 
--- Writes files to path through KOReader's ffi/archiver (passed in so tests can substitute it).
+-- Writes files ({ path, data | source = a file on disk, store }) to path through KOReader's ffi/archiver (passed in so
+-- tests can substitute it).
 function Epub.write(files, path, Archiver)
     local writer = Archiver.Writer:new{}
     -- a hidden name next to the book (a rename within the folder cannot fail halfway); removed again if anything goes wrong
@@ -355,8 +360,19 @@ function Epub.write(files, path, Archiver)
     writer:setZipCompression("store")
     writer:addFileFromMemory("mimetype", "application/epub+zip", mtime)
     for _, f in ipairs(files) do
+        local data = f.data
+        if f.source then
+            local fh = io.open(f.source, "rb")
+            data = fh and fh:read("*a")
+            if fh then fh:close() end
+        end
+        if not data then
+            writer:close()
+            os.remove(tmp)
+            return false, "Cannot read " .. tostring(f.source)
+        end
         writer:setZipCompression(f.store and "store" or "deflate")
-        writer:addFileFromMemory(f.path, f.data, mtime)
+        writer:addFileFromMemory(f.path, data, mtime)
     end
     writer:close()
     local ok, err = os.rename(tmp, path)

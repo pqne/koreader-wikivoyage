@@ -80,8 +80,8 @@ msgstr "Die Texte des Plugins folgen der Sprache von KOReader: %1. Die Übersetz
 msgid "Refresh all %1 guides"
 msgstr "Alle %1 Reiseführer aktualisieren"
 
-msgid "A refresh makes the same guide as a new download with the same choice, but downloads only pages and photos that are new or changed."
-msgstr "Eine Aktualisierung erstellt denselben Reiseführer wie ein neuer Download mit derselben Auswahl, lädt aber nur neue oder geänderte Seiten und Fotos herunter."
+msgid "Downloads only what changed."
+msgstr "Lädt nur, was sich geändert hat."
 
 msgid "No saved guides in %1"
 msgstr "Keine gespeicherten Reiseführer in %1"
@@ -175,8 +175,8 @@ msgstr "… + %1 weitere Orte in „%2“ (%3 Seiten)"
 msgid "Choose which linked pages to save…"
 msgstr "Verlinkte Seiten zum Speichern auswählen…"
 
-msgid "%1 related pages below. Tap one to open it."
-msgstr "%1 verwandte Seiten unten. Zum Öffnen antippen."
+msgid "%1 related pages"
+msgstr "%1 verwandte Seiten"
 
 msgid "No linked pages"
 msgstr "Keine verlinkten Seiten"
@@ -390,11 +390,14 @@ msgstr "%1 pro Buch"
 msgid "This book has %1 photos, but your photo limit (%2) allows %3.\n\nDownload all %1 photos? The limits can be changed on the Wikivoyage start screen."
 msgstr "Dieses Buch hat %1 Fotos, dein Foto-Limit (%2) erlaubt aber %3.\n\nAlle %1 Fotos herunterladen? Die Limits lassen sich auf dem Wikivoyage-Startbildschirm ändern."
 
-msgid "Download interrupted.\nCreate the book without the remaining photos?"
-msgstr "Download unterbrochen.\nBuch ohne die restlichen Fotos erstellen?"
+msgid "Download interrupted.\nResume it, or create the book without the remaining photos?"
+msgstr "Download unterbrochen.\nFortsetzen oder das Buch ohne die restlichen Fotos erstellen?"
 
-msgid "Create"
-msgstr "Erstellen"
+msgid "Resume download"
+msgstr "Download fortsetzen"
+
+msgid "Create without them"
+msgstr "Ohne sie erstellen"
 
 msgid "Photo %1 / %2"
 msgstr "Foto %1 / %2"
