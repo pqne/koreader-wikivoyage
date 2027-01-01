@@ -42,6 +42,51 @@ function Api.page_url(lang, title)
     })
 end
 
+-- The sections of a page (to find one by its heading).
+function Api.sections_url(lang, title)
+    return Api.build_url(lang, {
+        { "action", "parse" },
+        { "format", "json" },
+        { "redirects", "1" },
+        { "prop", "sections" },
+        { "page", title },
+    })
+end
+
+-- The number of the first top-level section whose heading id is in the set (for Api.section_url), or nil.
+function Api.parse_section_index(t, anchors)
+    local sections = type(t) == "table" and type(t.parse) == "table" and t.parse.sections
+    for _, sec in ipairs(type(sections) == "table" and sections or {}) do
+        if type(sec) == "table" and anchors[sec.anchor] and tonumber(sec.toclevel) == 1 then return tonumber(sec.index) end
+    end
+end
+
+-- One section of a page, with its links (parsed like a page by Api.parse_page).
+function Api.section_url(lang, title, index)
+    return Api.build_url(lang, {
+        { "action", "parse" },
+        { "format", "json" },
+        { "redirects", "1" },
+        { "prop", "text|links" },
+        { "disablelimitreport", "1" },
+        { "disableeditsection", "1" },
+        { "section", tostring(index) },
+        { "page", title },
+    })
+end
+
+-- The titles of these articles in another edition (language links to `to`).
+function Api.langlinks_url(lang, titles, to)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "prop", "langlinks" },
+        { "lllang", to },
+        { "lllimit", "500" },
+        { "titles", table.concat(titles, "|") },
+    })
+end
+
 -- Title, parent id and whether it is a continent or a country, for the page with this id (to walk up the guide hierarchy).
 function Api.ancestor_url(lang, pageid)
     return Api.build_url(lang, {
@@ -208,20 +253,42 @@ function Api.revisions_url(lang, revids)
         { "action", "query" },
         { "format", "json" },
         { "prop", "revisions" },
-        { "rvprop", "timestamp" },
+        { "rvprop", "ids|timestamp" },
         { "revids", table.concat(ids, "|") },
     })
 end
 
--- The newest revision time of the response ("2026-12-30T14:02:11Z"), or nil.
-function Api.parse_newest_revision(t)
-    local newest
+-- The current revision of these pages (for a refresh: which pages of a book changed).
+function Api.current_revisions_url(lang, titles)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "redirects", "1" },
+        { "prop", "revisions" },
+        { "rvprop", "ids" },
+        { "titles", table.concat(titles, "|") },
+    })
+end
+
+-- { page title = current revision id } of the response.
+function Api.parse_current_revisions(t)
+    local current = {}
+    for _, p in pairs(query_pages(t) or {}) do
+        local r = type(p) == "table" and type(p.title) == "string" and type(p.revisions) == "table" and p.revisions[1]
+        if type(r) == "table" and tonumber(r.revid) then current[Html.normalize_title(p.title)] = tonumber(r.revid) end
+    end
+    return current
+end
+
+-- { revision id = time ("2026-12-30T14:02:11Z") } of the response.
+function Api.parse_revision_times(t)
+    local times = {}
     for _, p in pairs(query_pages(t) or {}) do
         for _i, r in ipairs(type(p) == "table" and type(p.revisions) == "table" and p.revisions or {}) do
-            if type(r) == "table" and type(r.timestamp) == "string" and (not newest or r.timestamp > newest) then newest = r.timestamp end
+            if type(r) == "table" and tonumber(r.revid) and type(r.timestamp) == "string" then times[tonumber(r.revid)] = r.timestamp end
         end
     end
-    return newest
+    return times
 end
 
 -- The titles of these articles on the English Wikivoyage (language links).
@@ -236,7 +303,8 @@ function Api.en_titles_url(lang, titles)
     })
 end
 
--- { title = English title } for the articles of the response that have one.
+-- { title = title in the other edition } for the articles of the response that have one (the response of en_titles_url
+-- or langlinks_url: one target language).
 function Api.parse_en_titles(t)
     local map = {}
     local pages = query_pages(t)
@@ -244,7 +312,7 @@ function Api.parse_en_titles(t)
     for _, p in pairs(pages) do
         if type(p) == "table" and type(p.title) == "string" and type(p.langlinks) == "table" then
             for _i, l in ipairs(p.langlinks) do
-                if type(l) == "table" and l.lang == "en" and type(l["*"]) == "string" then
+                if type(l) == "table" and type(l.lang) == "string" and type(l["*"]) == "string" then
                     map[Html.normalize_title(p.title)] = Html.normalize_title(l["*"])
                 end
             end

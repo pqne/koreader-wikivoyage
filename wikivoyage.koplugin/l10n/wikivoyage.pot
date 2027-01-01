@@ -21,6 +21,12 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
+msgid "Refresh this guide (%1)"
+msgstr ""
+
+msgid "Refresh saved guides…"
+msgstr ""
+
 msgid "Search Wikivoyage…"
 msgstr ""
 
@@ -82,6 +88,30 @@ msgid "Plugin: free software under the GNU AGPL-3.0. Source code, releases and b
 msgstr ""
 
 msgid "The plugin's texts follow KOReader's language: %1. The translations are first drafts; corrections are welcome."
+msgstr ""
+
+msgid "Refresh all %1 guides"
+msgstr ""
+
+msgid "A refresh makes the same guide as a new download with the same choice, but downloads only pages and photos that are new or changed."
+msgstr ""
+
+msgid "No saved guides in %1"
+msgstr ""
+
+msgid "Refresh saved guides"
+msgstr ""
+
+msgid "Refreshing %1"
+msgstr ""
+
+msgid "%1: not refreshed (%2)"
+msgstr ""
+
+msgid "%1: refresh canceled"
+msgstr ""
+
+msgid "%1: %2 of %3 pages new or changed, %4 new photos."
 msgstr ""
 
 msgid "Other language code…"
@@ -290,6 +320,9 @@ msgstr ""
 msgid "Wikivoyage Travel Guide for %1. Downloaded %2."
 msgstr ""
 
+msgid "To update this guide: while reading it, open Wikivoyage in KOReader's search menu and tap “%1”."
+msgstr ""
+
 msgid "How to read this book"
 msgstr ""
 
@@ -382,6 +415,9 @@ msgstr ""
 msgid "Building EPUB…"
 msgstr ""
 
+msgid "last edited %1"
+msgstr ""
+
 msgid "Travel guide"
 msgstr ""
 
@@ -389,6 +425,21 @@ msgid "Done"
 msgstr ""
 
 msgid "Processing pages…"
+msgstr ""
+
+msgid "The guide could not be read."
+msgstr ""
+
+msgid "This guide was saved with an older version of the plugin and cannot be refreshed. Save it again from Wikivoyage."
+msgstr ""
+
+msgid "Reading the guide…"
+msgstr ""
+
+msgid "Looking for changed pages…"
+msgstr ""
+
+msgid "Reading the photos of the guide…"
 msgstr ""
 
 msgid "City"
@@ -468,6 +519,16 @@ msgstr ""
 
 msgid "further reading"
 msgstr ""
+
+msgid "Phrasebook"
+msgid_plural "Phrasebooks"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "phrasebook"
+msgid_plural "phrasebooks"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Related pages"
 msgstr ""

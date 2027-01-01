@@ -10,6 +10,7 @@ G_defaults = require("luadefaults"):open()
 G_reader_settings = require("luasettings"):open(outdir .. "/settings.reader.lua")
 
 require("document/canvascontext"):init(require("device")) -- same order as reader.lua
+dofile((arg[0]:gsub("[^/]*$", "")) .. "fixtures.lua") -- WV_FIXTURES / WV_RECORD: recorded answers instead of the network
 local Download = require("wvdownload")
 local lfs = require("libs/libkoreader-lfs")
 
@@ -113,6 +114,67 @@ if images then
     local _, all = Download.run(root, groups, { lang = lang, dir = outdir, images = true, max_photos_page = 2, progress = progress })
     check(all.left_out_images == 0 and all.images > limited.images, "'all' downloads every photo")
     Download.choose = real_choose
+end
+
+-- refresh: the book keeps how its pages were chosen, its pages and its photos; a refresh makes the same book as a new download
+-- with that choice, downloading only what is new or changed
+do
+    local Net = require("wvnet")
+    local _, base = Download.run(root, groups, { lang = lang, dir = outdir, images = images, selection = { kinds = kinds } })
+    local data = Download.read_book_data(path)
+    check(type(data) == "table" and data.root_title == root.title and data.selection.kinds and data.selection.kinds.parts,
+        "the book keeps its choice of pages for a refresh")
+    local refreshed, rs = Download.refresh(path, { tmp_dir = outdir })
+    check(refreshed == path and rs.pages == base.pages and rs.downloaded_pages == 0,
+        "a refresh of an unchanged guide makes the same " .. tostring(rs and rs.pages) .. " pages without downloading them")
+    check(rs.downloaded_images == 0 and rs.images == base.images, "its photos come from the old book (" .. tostring(rs.images) .. ")")
+    -- one page changed on the wiki since: only that one is downloaded again
+    local changed_title = groups[1].titles[1]
+    local real_current = Net.fetch_current_revisions
+    Net.fetch_current_revisions = function(...)
+        local current, leads_to = real_current(...)
+        local target = leads_to[changed_title] or changed_title
+        current[target] = (current[target] or 0) + 1
+        return current, leads_to
+    end
+    local _, rs2 = Download.refresh(path, { tmp_dir = outdir })
+    Net.fetch_current_revisions = real_current
+    check(rs2 and rs2.downloaded_pages == 1 and rs2.pages == base.pages, "a page that changed on the wiki is downloaded again (" .. changed_title .. ")")
+    check(Download.read_book_data(path), "the refreshed book can be refreshed again")
+    -- the other choices: the recommended book and hand-picked pages are made again the same way
+    local all_groups_now = Groups.build(root, lang)
+    local recommended = Groups.recommended(Groups.kind(root), all_groups_now)
+    local _, rec = Download.run(root, recommended, { lang = lang, dir = outdir, images = false, selection = { recommended = true } })
+    local _, rec2 = Download.refresh(path, { tmp_dir = outdir })
+    check(rec2 and rec2.pages == rec.pages and rec2.downloaded_pages == 0, "a recommended book is refreshed with the same " .. tostring(rec.pages) .. " pages")
+    local picked = Groups.cut(all_groups_now, 3)
+    local _, pick = Download.run(root, picked, { lang = lang, dir = outdir, images = false, selection = { titles = Groups.titles(picked) } })
+    local _, pick2 = Download.refresh(path, { tmp_dir = outdir })
+    check(pick2 and pick2.pages == pick.pages and pick.pages == 4, "hand-picked pages stay the hand-picked ones")
+    -- the answer to the photo limit is given again, without asking
+    if images then
+        local real_choose = Download.choose
+        Download.choose = function(text, options)
+            if text:find("photo", 1, true) then return false end -- "only"
+            return options[1][2]
+        end
+        local _, limited = Download.run(root, groups, { lang = lang, dir = outdir, images = true, max_photos_page = 2, selection = { kinds = kinds }, progress = progress })
+        local asked = 0
+        Download.choose = function(_, options) asked = asked + 1; return options[#options][2] end
+        local _, again = Download.refresh(path, { tmp_dir = outdir, progress = progress })
+        Download.choose = real_choose
+        check(asked == 0 and again and again.left_out_images == limited.left_out_images and again.left_out_images > 0,
+            "a refresh gives the stored answers (photo limit: " .. tostring(again and again.left_out_images) .. " left out, asked " .. asked .. " times)")
+    end
+    -- parts added on the wiki after the book was made (simulated: a book with only the first part of its choice) come in
+    local parts = Groups.of_kinds(groups, { parts = true })
+    if parts[1] and #parts[1].titles >= 2 then
+        local older = { Groups.with_titles(parts[1], { parts[1].titles[1] }) }
+        local _, old = Download.run(root, older, { lang = lang, dir = outdir, images = false, selection = { kinds = { parts = true } } })
+        local _, rs3 = Download.refresh(path, { tmp_dir = outdir })
+        check(rs3 and rs3.pages == 1 + #parts[1].titles and rs3.downloaded_pages == #parts[1].titles - 1,
+            "a refresh brings in the parts that are new since (" .. tostring(old and old.pages) .. " -> " .. tostring(rs3 and rs3.pages) .. " pages)")
+    end
 end
 
 local DocumentRegistry = require("document/documentregistry")

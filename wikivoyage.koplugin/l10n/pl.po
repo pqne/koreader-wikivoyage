@@ -23,6 +23,12 @@ msgstr "bez limitu"
 msgid "Cancel"
 msgstr "Anuluj"
 
+msgid "Refresh this guide (%1)"
+msgstr "Odśwież ten przewodnik (%1)"
+
+msgid "Refresh saved guides…"
+msgstr "Odśwież zapisane przewodniki…"
+
 msgid "Search Wikivoyage…"
 msgstr "Szukaj w Wikivoyage…"
 
@@ -85,6 +91,30 @@ msgstr "Wtyczka: wolne oprogramowanie na licencji GNU AGPL-3.0. Kod źródłowy,
 
 msgid "The plugin's texts follow KOReader's language: %1. The translations are first drafts; corrections are welcome."
 msgstr "Teksty wtyczki są w języku KOReadera: %1. Tłumaczenia są wstępnymi wersjami; poprawki są mile widziane."
+
+msgid "Refresh all %1 guides"
+msgstr "Odśwież wszystkie przewodniki (%1)"
+
+msgid "A refresh makes the same guide as a new download with the same choice, but downloads only pages and photos that are new or changed."
+msgstr "Odświeżenie tworzy ten sam przewodnik co nowe pobieranie z tym samym wyborem, ale pobiera tylko nowe lub zmienione strony i zdjęcia."
+
+msgid "No saved guides in %1"
+msgstr "Brak zapisanych przewodników w %1"
+
+msgid "Refresh saved guides"
+msgstr "Odśwież zapisane przewodniki"
+
+msgid "Refreshing %1"
+msgstr "Odświeżanie: %1"
+
+msgid "%1: not refreshed (%2)"
+msgstr "%1: nie odświeżono (%2)"
+
+msgid "%1: refresh canceled"
+msgstr "%1: odświeżanie anulowane"
+
+msgid "%1: %2 of %3 pages new or changed, %4 new photos."
+msgstr "%1: nowe lub zmienione strony: %2 z %3, nowe zdjęcia: %4."
 
 msgid "Other language code…"
 msgstr "Inny kod języka…"
@@ -296,6 +326,9 @@ msgstr "Przewodnik Wikivoyage: %1, wraz z: %2. Pobrano %3."
 msgid "Wikivoyage Travel Guide for %1. Downloaded %2."
 msgstr "Przewodnik Wikivoyage: %1. Pobrano %2."
 
+msgid "To update this guide: while reading it, open Wikivoyage in KOReader's search menu and tap “%1”."
+msgstr "Aby odświeżyć ten przewodnik: podczas czytania otwórz Wikivoyage w menu wyszukiwania KOReadera i dotknij „%1”."
+
 msgid "How to read this book"
 msgstr "Jak czytać tę książkę"
 
@@ -389,6 +422,9 @@ msgstr "Tworzenie okładki…"
 msgid "Building EPUB…"
 msgstr "Tworzenie pliku EPUB…"
 
+msgid "last edited %1"
+msgstr "ostatnia edycja: %1"
+
 msgid "Travel guide"
 msgstr "Przewodnik"
 
@@ -397,6 +433,21 @@ msgstr "Gotowe"
 
 msgid "Processing pages…"
 msgstr "Przetwarzanie stron…"
+
+msgid "The guide could not be read."
+msgstr "Nie można odczytać przewodnika."
+
+msgid "This guide was saved with an older version of the plugin and cannot be refreshed. Save it again from Wikivoyage."
+msgstr "Ten przewodnik zapisano starszą wersją wtyczki i nie można go odświeżyć. Zapisz go ponownie z Wikivoyage."
+
+msgid "Reading the guide…"
+msgstr "Odczytywanie przewodnika…"
+
+msgid "Looking for changed pages…"
+msgstr "Szukanie zmienionych stron…"
+
+msgid "Reading the photos of the guide…"
+msgstr "Odczytywanie zdjęć przewodnika…"
 
 msgid "City"
 msgstr "Miasto"
@@ -475,6 +526,18 @@ msgstr "Dalsza lektura"
 
 msgid "further reading"
 msgstr "dalsza lektura"
+
+msgid "Phrasebook"
+msgid_plural "Phrasebooks"
+msgstr[0] "Rozmówki"
+msgstr[1] "Rozmówki"
+msgstr[2] "Rozmówki"
+
+msgid "phrasebook"
+msgid_plural "phrasebooks"
+msgstr[0] "rozmówki"
+msgstr[1] "rozmówki"
+msgstr[2] "rozmówki"
 
 msgid "Related pages"
 msgstr "Powiązane strony"

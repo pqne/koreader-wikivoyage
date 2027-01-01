@@ -264,13 +264,48 @@ function Wikivoyage:showHome()
     self:showView(function() self:viewHome() end)
 end
 
+-- Saved guides are EPUB files named "<place> (Wikivoyage <LANG>).epub".
+local GUIDE_NAME = "^(.*) %(Wikivoyage [%a%-]+%)%.epub$"
+
+-- The guide open in the reader (its path), or nil.
+function Wikivoyage:openGuide()
+    local file = self.ui.document and self.ui.document.file
+    if file and (file:match(GUIDE_NAME) or (self.ui.doc_props and self.ui.doc_props.series == "Wikivoyage")) then return file end
+end
+
+-- The guides in the save folder: { { path =, name = }, ... } by name.
+function Wikivoyage:savedGuides()
+    local lfs = require("libs/libkoreader-lfs")
+    local dir, guides = self:saveDir(), {}
+    if lfs.attributes(dir, "mode") ~= "directory" then return guides end
+    for file in lfs.dir(dir) do
+        local name = file:match(GUIDE_NAME)
+        if name and file:sub(1, 1) ~= "." then guides[#guides + 1] = { path = dir .. "/" .. file, name = name } end
+    end
+    table.sort(guides, function(a, b) return a.name < b.name end)
+    return guides
+end
+
 function Wikivoyage:viewHome()
-    local items = {
-        {
-            text = _("Search Wikivoyage…"),
-            callback = function() self:promptSearch() end,
-        },
-    }
+    local items = {}
+    -- a guide is open: refresh it; else the list of saved guides
+    local open = self:openGuide()
+    if open then
+        table.insert(items, {
+            text = T(_("Refresh this guide (%1)"), (open:match("[^/]*$"):match(GUIDE_NAME) or open:match("[^/]*$"))),
+            callback = function() self:refreshGuides({ open }) end,
+        })
+    else
+        table.insert(items, {
+            text = _("Refresh saved guides…"),
+            mandatory = "›",
+            callback = function() self:showView(function() self:viewGuides() end) end,
+        })
+    end
+    table.insert(items, {
+        text = _("Search Wikivoyage…"),
+        callback = function() self:promptSearch() end,
+    })
     local regions = REGIONS[self.lang]
     if regions then
         table.insert(items, {
@@ -341,6 +376,66 @@ function Wikivoyage:showAbout()
         T(_("Guides are saved as EPUB in %1"), filemanagerutil.abbreviate(self:saveDir())),
     }, "\n\n")
     UIManager:show(TextViewer:new{ title = _("About"), text = text, justified = false })
+end
+
+-- The saved guides, to refresh one or all of them.
+function Wikivoyage:viewGuides()
+    local guides = self:savedGuides()
+    local items = {}
+    if #guides > 1 then
+        table.insert(items, {
+            text = T(_("Refresh all %1 guides"), #guides),
+            callback = function()
+                local paths = {}
+                for _i, g in ipairs(guides) do paths[#paths + 1] = g.path end
+                self:refreshGuides(paths)
+            end,
+        })
+    end
+    for _i, g in ipairs(guides) do
+        table.insert(items, { text = g.name, callback = function() self:refreshGuides({ g.path }) end })
+    end
+    local subtitle = #guides > 0
+        and _("A refresh makes the same guide as a new download with the same choice, but downloads only pages and photos that are new or changed.")
+        or T(_("No saved guides in %1"), filemanagerutil.abbreviate(self:saveDir()))
+    self:setItems(_("Refresh saved guides"), items, subtitle)
+end
+
+-- Refreshes the guides one after another, then tells what changed (and reopens the guide being read).
+function Wikivoyage:refreshGuides(paths)
+    self:withNetwork(function()
+        local lines, open = {}, self:openGuide()
+        local reload = false
+        for _i, path in ipairs(paths) do
+            local name = path:match("[^/]*$"):match(GUIDE_NAME) or path:match("[^/]*$")
+            local progress = Progress:new{ title = T(_("Refreshing %1"), name) }
+            progress:show()
+            local ok, result, stats = pcall(Download.refresh, path, {
+                progress = progress, tmp_dir = DataStorage:getDataDir() .. "/cache", cover_ratio = self:coverRatio(),
+            })
+            progress:close()
+            Trapper:reset()
+            if not ok then
+                logger.warn("wikivoyage: refresh failed:", result)
+                lines[#lines + 1] = T(_("%1: not refreshed (%2)"), name, tostring(result):match("^[^\n]*"))
+            elseif not result then
+                if not stats then
+                    lines[#lines + 1] = T(_("%1: refresh canceled"), name)
+                    break
+                end
+                lines[#lines + 1] = T(_("%1: not refreshed (%2)"), name, tostring(stats))
+            else
+                lines[#lines + 1] = T(_("%1: %2 of %3 pages new or changed, %4 new photos."), name, stats.downloaded_pages, stats.pages, stats.downloaded_images)
+                if path == open then reload = true end
+            end
+        end
+        if self.ui.file_chooser then pcall(function() self.ui.file_chooser:refreshPath() end) end
+        UIManager:show(InfoMessage:new{ text = table.concat(lines, "\n") })
+        if reload and self.ui.reloadDocument then
+            self:closeMenu()
+            UIManager:nextTick(function() self.ui:reloadDocument() end)
+        end
+    end)
 end
 
 function Wikivoyage:viewRegions(regions)
@@ -468,10 +563,10 @@ function Wikivoyage:viewPage(page)
         table.insert(items, {
             text = label,
             mandatory = T(N_("%1 page", "%1 pages", n), n),
-            callback = function() self:download(page, recommended) end,
+            callback = function() self:download(page, recommended, { recommended = true }) end,
         })
     end
-    local function save(kinds) return function() self:download(page, Groups.of_kinds(groups, kinds)) end end
+    local function save(kinds) return function() self:download(page, Groups.of_kinds(groups, kinds), { kinds = kinds }) end end
     if n_parts > 0 then
         table.insert(items, {
             text = T(_("Save page + its %1 parts (%2 pages)"), n_parts, n_parts + 1),
@@ -521,7 +616,10 @@ function Wikivoyage:viewChoose(page, groups, state, select_number)
     local items = {
         {
             text = T(_("Save page + %1 selected pages"), count),
-            callback = function() self:download(page, Groups.restrict(groups, state.selected)) end,
+            callback = function()
+                local chosen = Groups.restrict(groups, state.selected)
+                self:download(page, chosen, { titles = Groups.titles(chosen) })
+            end,
         },
         {
             text = count == #all and _("Select none") or _("Select all"),
@@ -546,27 +644,30 @@ end
 
 -- Download ----------------------------------------------------------------------------------------
 
-function Wikivoyage:download(page, groups)
-    local function start(chosen)
-        self:withNetwork(function() self:runDownload(page, chosen) end)
+-- selection: how the pages were chosen (kept in the book for a refresh, see wvdownload): { recommended = true },
+-- { kinds = set of group kinds } or { titles = list }.
+function Wikivoyage:download(page, groups, selection)
+    local function start(chosen, chosen_selection)
+        self:withNetwork(function() self:runDownload(page, chosen, nil, chosen_selection or selection) end)
     end
     local count = #Groups.titles(groups)
     local max_pages = self:maxPages()
     if max_pages and count + 1 > max_pages then
         -- over the user's limit: ask once, like for photos
         local dialog
-        local function choose(chosen)
+        local function choose(chosen, chosen_selection)
             return function()
                 UIManager:close(dialog)
-                start(chosen)
+                start(chosen, chosen_selection)
             end
         end
+        local within = Groups.cut(groups, max_pages - 1)
         dialog = ButtonDialog:new{
             title = T(_("This selection has %1 pages, but your limit is %2 pages per download.\n\nDownload all %1 pages? The limit can be changed on the Wikivoyage start screen."),
                 count + 1, max_pages),
             buttons = {
                 {
-                    { text = T(_("Only %1"), max_pages), callback = choose(Groups.cut(groups, max_pages - 1)) },
+                    { text = T(_("Only %1"), max_pages), callback = choose(within, { titles = Groups.titles(within) }) },
                     { text = T(_("All %1"), count + 1), callback = choose(groups) },
                 },
                 { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
@@ -585,7 +686,7 @@ function Wikivoyage:download(page, groups)
 end
 
 -- cache: what an earlier try already fetched (a retry only fetches what is missing).
-function Wikivoyage:runDownload(page, groups, cache)
+function Wikivoyage:runDownload(page, groups, cache, selection)
     local progress = Progress:new{ title = T(_("Downloading %1"), page.title) }
     self.current_progress = progress -- (tests/2-flow-test.lua looks at it)
     progress:show()
@@ -601,12 +702,13 @@ function Wikivoyage:runDownload(page, groups, cache)
         max_photos_total = self:photosPerBook(),
         progress = progress,
         cache = cache,
+        selection = selection,
     })
     progress:close()
     self.current_progress = nil
     Trapper:reset()
     local retry = function()
-        self:withNetwork(function() self:runDownload(page, groups, cache) end)
+        self:withNetwork(function() self:runDownload(page, groups, cache, selection) end)
     end
     if not ok then
         logger.warn("wikivoyage: download failed:", path)

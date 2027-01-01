@@ -57,5 +57,13 @@ for _, case in ipairs({ { "de", "Krakau" }, { "fr", "Cracovie" }, { "es", "Craco
     print(string.format("%s %s %s: kind=%s, parents: %s | topics: %s | reading: %s", ok and "ok  " or "FAIL", case[1], case[2], tostring(kind),
         oc and table.concat(oc.parents, ", ") or "-", oc and table.concat(oc.topics, ", ") or "-", oc and table.concat(oc.reading, ", ") or "-"))
 end
+-- phrasebooks from the country of the page (the Talk section of the English country page)
+for _, case in ipairs({ { "en", "Kraków", "Polish phrasebook" }, { "en", "Riga", "Latvian phrasebook" }, { "en", "Poland", "Polish phrasebook" }, { "de", "Krakau", nil } }) do
+    local page = Download.fetch_page(case[1], case[2], true)
+    local books = page and Groups.candidates(page, case[1]).phrasebook or {}
+    local ok = #books >= 1 and (not case[3] or books[1] == case[3])
+    if not ok then failed = failed + 1 end
+    print(string.format("%s %s %s: phrasebooks %s", ok and "ok  " or "FAIL", case[1], case[2], table.concat(books, ", ")))
+end
 print(failed == 0 and "done" or "FAILED")
 os.exit(failed == 0 and 0 or 1)

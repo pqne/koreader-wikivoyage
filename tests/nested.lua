@@ -6,6 +6,7 @@ require("setupkoenv")
 G_defaults = require("luadefaults"):open()
 G_reader_settings = require("luasettings"):open(outdir .. "/settings.reader.lua")
 require("document/canvascontext"):init(require("device"))
+dofile((arg[0]:gsub("[^/]*$", "")) .. "fixtures.lua") -- WV_FIXTURES / WV_RECORD: recorded answers instead of the network
 
 local Download = require("wvdownload")
 

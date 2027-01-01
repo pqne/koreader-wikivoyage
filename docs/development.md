@@ -1,11 +1,11 @@
 # Development
 
+The module layout and the design rules are in `docs/architecture.md`, the workflow rules in `AGENTS.md`.
+
 - `luajit tests/unit.lua`: unit tests of the pure modules (`wvhtml`, `wvapi`, `wvbundle`, `wvepub`, `wvgroups`, `wvgettext`) and the translation check, no KOReader needed. Part of the gating CI together with luacheck and the zip build.
+- `scripts/koreader-tests.sh --offline [WORKDIR]`: the menus and a whole book (Hesse, with photos) in KOReader's own LuaJIT, answered from the recorded Wikivoyage answers in `tests/fixtures` (no network, a few seconds); part of the gating CI. When a change makes these tests ask for something new (the run says "not recorded"), re-record: run `tests/ui-smoke.lua … Kraków` and `WV_IMAGES=1 tests/integration.lua … Hesse` with `WV_RECORD=<repo>/tests/fixtures` after deleting the old files and index.txt (see `tests/fixtures.lua`; nested.lua and the 429 retries are only in the live run).
 - `scripts/koreader-tests.sh [WORKDIR]`: the same plus the tests that run in KOReader's own LuaJIT (live Wikivoyage requests, EPUB opened by crengine, menus painted to PNG); weekly and on demand in CI. `tests/2-flow-test.lua` is a user patch that drives a real reader session in the emulator (see its header).
 - `luacheck wikivoyage.koplugin tests scripts` (config in `.luacheckrc`); `scripts/build-zip.sh` builds the release zip into `dist/`.
-- Layout:
-  - pure (no KOReader): `wvhtml` (clean / rewrite article HTML), `wvapi` (API URLs and responses), `wvgroups` (which linked page goes into which group, group labels, recommended books, the kind of a page), `wvbundle` (page set, links, images), `wvepub` (EPUB files), `wvgettext` (the plugin's own translations);
-  - KOReader runtime: `wvnet` (HTTP), `wvcover` (cover image), `wvprogress` (progress dialog), `wvdownload` (requests in Trapper subprocesses and the four steps of a download: pages, parts of the parts, photos, book), `main.lua` (menus and settings).
 - Releases: bump `version` in `wikivoyage.koplugin/_meta.lua`, add a `## X.Y.Z` section to `CHANGELOG.md`, tag `vX.Y.Z`; the release workflow builds the zip and attaches it to a release. The tag must match the version in `_meta.lua`.
 - Translations: KOReader's gettext only reads the catalogs that ship with KOReader, so the plugin has its own: `wvgettext.lua` (used instead of `require("gettext")`) reads `wikivoyage.koplugin/l10n/<language>.po` for KOReader's interface language and falls back to English; `l10n/wikivoyage.pot` is the template.
   - After changing or adding a string in the code: `luajit scripts/l10n.lua update` (rewrites the `.pot`, adds new strings untranslated to every `.po`, drops unused ones), translate the empty entries, `luajit scripts/l10n.lua check`. The unit tests fail while a string is untranslated or its placeholders (`%1`), line breaks or plural forms do not match.

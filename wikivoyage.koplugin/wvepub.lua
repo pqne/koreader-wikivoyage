@@ -162,13 +162,15 @@ local function index_page(bundle, opts, entries)
     return xhtml(bundle.lang, root.title, table.concat(lines, "\n"))
 end
 
--- The first page: the very basics of reading the book (opts.basics = { title =, intro =, items = { text, ... } }).
+-- The first page: the very basics of reading the book (opts.basics = { title =, intro =, items = { text, ... }, update = how
+-- to update the guide }).
 local function basics_page(bundle, b)
     local lines = { string.format('<h1 class="wvtitle">%s</h1>', Html.escape(b.title or "How to read this book")) }
     if b.intro then lines[#lines + 1] = string.format("<p>%s</p>", Html.escape(b.intro)) end
     lines[#lines + 1] = "<ul>"
     for _, text in ipairs(b.items or {}) do lines[#lines + 1] = string.format("<li>%s</li>", Html.escape(text)) end
     lines[#lines + 1] = "</ul>"
+    if b.update then lines[#lines + 1] = string.format("<p>%s</p>", Html.escape(b.update)) end
     return xhtml(bundle.lang, b.title or "How to read this book", table.concat(lines, "\n"))
 end
 
@@ -199,10 +201,14 @@ local function credits_page(bundle, opts)
     add(paragraph(s.authors_text))
     add("<ul>")
     for _, page in ipairs(bundle.pages) do
-        add(string.format('<li>%s (<a class="wvext" href="%s">%s</a>)</li>', Html.escape(page.title), esc(history_url(bundle.lang, page.title)),
-            Html.escape(s.history or "page history")))
+        local edited = opts.edited and opts.edited[page.file]
+        -- the page name leads to the page in the book, the history to the wiki
+        add(string.format('<li><a href="%s">%s</a> (<a class="wvext" href="%s">%s</a>%s)</li>', esc(page.file), Html.escape(page.title), esc(history_url(bundle.lang, page.title)),
+            Html.escape(s.history or "page history"), edited and (", " .. Html.escape(edited)) or ""))
     end
     add("</ul>")
+    -- below the dates of the pages: how to bring them up to date (the same sentence as on the first page)
+    add(paragraph(about.update))
     local photos = {}
     for _, img in ipairs(bundle.images) do
         if img.data and img.file then photos[#photos + 1] = img.file end
@@ -237,6 +243,9 @@ function Epub.build(bundle, opts)
     <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
   </rootfiles>
 </container>]])
+    -- files outside the book's content (not in the manifest, readers ignore them): opts.extra_files = { { path =, data = } };
+    -- near the start of the zip, so that they can be read without going through the photos
+    for _, extra in ipairs(opts.extra_files or {}) do add(extra.path, extra.data) end
 
     local manifest = {
         '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
@@ -293,7 +302,8 @@ function Epub.build(bundle, opts)
     add("OEBPS/stylesheet.css", STYLESHEET)
     add("OEBPS/toc.ncx", build_ncx(nav, uid, book_title))
     -- metadata beyond title and description (opts.date, opts.modified: "2027-01-01"; opts.subjects: keywords; opts.source:
-    -- the page's address; opts.coverage: the place and the regions it is in)
+    -- the page's address; opts.coverage: the place and the regions it is in; opts.edited: { [file] = "last edited …" } for
+    -- the About page)
     local meta = {}
     local function dc(element, value, attrs)
         if value and value ~= "" then

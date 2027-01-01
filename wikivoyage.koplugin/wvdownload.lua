@@ -16,6 +16,7 @@ local UIManager = require("ui/uimanager")
 local logger = require("logger")
 local time = require("ui/time")
 local util = require("util")
+local rapidjson = require("rapidjson")
 local _ = require("wvgettext")
 local T = _.template
 local N_ = _.ngettext
@@ -69,11 +70,15 @@ function Download.fetch_page(lang, title, with_context, trap)
             if lang ~= "en" and page.en_title then
                 page.en_categories = Net.fetch_english_categories({ page.en_title })[page.en_title]
             end
+            local country
             if page.parent_id then
                 local parent_title
-                page.ancestors, parent_title = Net.fetch_ancestors(lang, page.parent_id)
+                page.ancestors, parent_title, country = Net.fetch_ancestors(lang, page.parent_id)
                 if parent_title then page.region = Net.fetch_region(lang, parent_title) end
             end
+            -- the phrasebooks of the page's country (the page itself, if it is one)
+            if Groups.kind(page) == "country" then country = { en_title = lang == "en" and page.title or page.en_title } end
+            page.phrasebooks = Net.fetch_phrasebooks(lang, country and country.en_title)
         end
         return true, page
     end, trap)
@@ -190,6 +195,8 @@ local function book_texts(job, date_text)
         description = T(_("Wikivoyage Travel Guide for %1. Downloaded %2."), root.title, date_text)
     end
     local version = plugin_version()
+    local update = T(_("To update this guide: while reading it, open Wikivoyage in KOReader's search menu and tap “%1”."),
+        T(_("Refresh this guide (%1)"), root.title))
     return {
         description = description,
         basics = {
@@ -201,9 +208,11 @@ local function book_texts(job, date_text)
                 _("Underlined text: a page in this book. Tap it to jump there."),
                 _("Dashed underline: a page on the internet. Needs an internet connection."),
             },
+            update = update,
         },
         about = {
             title = _("About this book"),
+            update = update,
             text = T(_("This book was downloaded on %1 from the %2 Wikivoyage and assembled by the Wikivoyage plugin for KOReader%3. It contains %4 as they were when saved. Wikivoyage changes constantly, so check the online pages for current opening hours, prices and safety information."),
                 date_text, language_name(lang), version and (" " .. version) or "", T(N_("%1 page", "%1 pages", n), n)),
         },
@@ -333,7 +342,8 @@ local function add_nested_parts(job)
         end
         spend(job, job.shares.nested * 0.4 / #part_pages)
     end
-    if n_found > 0 and opts.progress then
+    local stored = opts.answers and opts.answers.nested -- a refresh gives the answer of the first download
+    if n_found > 0 and (opts.progress or stored) then
         local example = found[1]
         local names = {}
         for i = 1, math.min(3, #example.titles) do names[i] = example.titles[i] end
@@ -348,7 +358,8 @@ local function add_nested_parts(job)
         else
             options[#options + 1] = { T(_("Add %1"), n_found), "all" }
         end
-        local choice = Download.choose(text, options)
+        local choice = stored or Download.choose(text, options)
+        job.answers.nested = choice
         if choice ~= "skip" then
             progress:resume()
             local budget = choice == "limit" and capacity or n_found
@@ -412,8 +423,8 @@ local function fetch_photos(job)
     local over = bundle:capped_images(opts.max_photos_page or math.huge, opts.max_photos_total or math.huge)
     if #over > 0 then
         local keep_n = #images - #over
-        local all = false
-        if opts.progress then
+        local all = opts.answers and opts.answers.photos -- a refresh gives the answer of the first download
+        if all == nil and opts.progress then
             local limits = {}
             if opts.max_photos_page then limits[#limits + 1] = T(_("%1 per page"), opts.max_photos_page) end
             if opts.max_photos_total then limits[#limits + 1] = T(_("%1 per book"), opts.max_photos_total) end
@@ -423,11 +434,14 @@ local function fetch_photos(job)
                 { { T(_("Only %1"), keep_n), false }, { T(_("All %1"), #images), true } })
             progress:resume()
         end
+        job.answers.photos = all and true or false
         if not all then
             for _i, img in ipairs(over) do job.left_out[img.path] = true end
         end
     end
-    local n_fetch = #images - (next(job.left_out) and #over or 0)
+    local n_left_out = 0
+    for _k in pairs(job.left_out) do n_left_out = n_left_out + 1 end
+    local n_fetch = #images - n_left_out
     -- the real number of photos replaces the guess
     local unit = PHOTO_UNITS
     progress:addTotal(n_fetch * unit - job.shares.photos)
@@ -459,6 +473,7 @@ local function fetch_photos(job)
                     job.cache.images[img.src] = data
                     photo_seconds = photo_seconds + (time.to_s(time.now()) - started)
                     photos_timed = photos_timed + 1
+                    job.downloaded_images = job.downloaded_images + 1
                 end
             end
             if data then
@@ -489,6 +504,37 @@ local function fetch_photos(job)
     for path in pairs(job.left_out) do dropped[path] = true end
     bundle:drop_images(dropped)
     return true
+end
+
+-- What a book carries about itself (wikivoyage/book.json in the EPUB), so that a refresh can make the same book as a new
+-- download would, without downloading what did not change: the choice of pages (opts.selection: recommended, a set of group
+-- kinds or hand-picked titles), the answers to the questions and the limits, the pages as the wiki gave them (with their
+-- revision) and which photo came from which address.
+local BOOK_DATA = "wikivoyage/book.json"
+local BOOK_FORMAT = 1
+Download.BOOK_DATA = BOOK_DATA
+
+local function book_data(job)
+    local opts = job.opts
+    local pages = {}
+    for title, page in pairs(job.cache.pages) do
+        if page.html and job.bundle:resolve(title) then
+            pages[title] = {
+                title = page.title, pageid = page.pageid, revid = page.revid, html = page.html, articles = page.articles,
+                redirects = page.redirects, categories = page.categories, en_title = page.en_title,
+            }
+        end
+    end
+    local images = {}
+    for _i, img in ipairs(job.bundle.images) do
+        if img.data then images[img.src] = img.path end
+    end
+    return rapidjson.encode({
+        format = BOOK_FORMAT, lang = job.lang, root_title = job.root.title, images_on = opts.images and true or false,
+        selection = opts.selection or { titles = job.titles }, answers = job.answers,
+        limits = { max_pages = opts.max_pages, max_photos_page = opts.max_photos_page, max_photos_total = opts.max_photos_total },
+        pages = pages, images = images,
+    })
 end
 
 -- Step 4: cover and EPUB. Returns path | nil, error | nil, nil (cancelled).
@@ -523,14 +569,26 @@ local function build_book(job)
     local now = os.time()
     local date_text = format_date(now)
     local texts = book_texts(job, date_text)
-    -- how current the content is: the time of the newest page revision in the book (metadata only; never fails the book)
-    if job.cache.modified == nil then
+    -- how current the content is: when each page was last edited (About page) and the newest of them (metadata); never
+    -- fails the book
+    if job.cache.revision_times == nil then
         local revids = {}
         for _i, p in ipairs(job.bundle.pages) do
             if p.revid then revids[#revids + 1] = p.revid end
         end
-        job.cache.modified = run_task(function() return true, Net.fetch_newest_revision(lang, revids) end, job.trap) or false
+        job.cache.revision_times = run_task(function() return true, Net.fetch_revision_times(lang, revids) end, job.trap) or {}
         release(job.trap)
+    end
+    local edited, newest = {}, nil
+    for _i, p in ipairs(job.bundle.pages) do
+        local stamp = p.revid and job.cache.revision_times[p.revid]
+        if stamp then
+            local y, m, d = stamp:match("^(%d+)-(%d+)-(%d+)")
+            if y then
+                edited[p.file] = T(_("last edited %1"), format_date(os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 })))
+            end
+            if not newest or stamp > newest then newest = stamp end
+        end
     end
     local place = { root.title }
     for _i, title in ipairs(root.ancestors or {}) do place[#place + 1] = title end
@@ -545,14 +603,18 @@ local function build_book(job)
         description = texts.description,
         about = texts.about,
         credits = texts.credits,
+        extra_files = { { path = BOOK_DATA, data = book_data(job) } },
         date = os.date("%Y-%m-%d", now),
-        modified = job.cache.modified and job.cache.modified:sub(1, 10) or nil,
+        modified = newest and newest:sub(1, 10) or nil,
+        edited = edited,
         subjects = subjects,
         source = Html.wiki_url(lang, root.title),
         coverage = table.concat(place, ", "),
     })
-    local filename = util.getSafeFilename(string.format("%s (Wikivoyage %s).epub", root.title, lang:upper()), opts.dir)
-    local path = opts.dir .. "/" .. filename
+    local path = opts.path -- a refresh replaces its book
+    if not path then
+        path = opts.dir .. "/" .. util.getSafeFilename(string.format("%s (Wikivoyage %s).epub", root.title, lang:upper()), opts.dir)
+    end
     local ok, err = Epub.write(files, path, require("ffi/archiver"))
     if not ok then return nil, err end
     progress:advance(job.shares.build)
@@ -565,7 +627,9 @@ end
 -- root: page table already fetched; groups: the further pages, as made by wvgroups ({ kind, label, desc, on_cover, titles },
 -- in book order; the label becomes a heading of the table of contents).
 -- opts: lang, dir, tmp_dir (scratch files; default dir), images (bool), cover_ratio, max_pages, max_photos_page,
--- max_photos_total, cache (what an earlier try fetched), progress (optional dialog, see wvprogress.lua).
+-- max_photos_total, cache (what an earlier try fetched), progress (optional dialog, see wvprogress.lua), selection (how the
+-- pages were chosen: { recommended = true } | { kinds = set } | { titles = list }, stored for a refresh); for a refresh (see
+-- Download.refresh): path (the book to replace), answers (to the questions of the first download).
 -- Returns epub path, stats | nil, error message | nil (cancelled).
 function Download.run(root, groups, opts)
     local job = {
@@ -579,6 +643,7 @@ function Download.run(root, groups, opts)
         titles = {}, group_of = {}, group_order = {}, descs = {}, off_cover = {},
         failed_pages = {}, reasons = {}, failed_images = {}, left_out = {},
         nested_added = 0, spent = 0, page_seconds = 0, pages_timed = 0,
+        answers = {}, downloaded_images = 0,
     }
     -- a copy: finalizing frees page.html, but the page view (and a retry) still needs it
     job.bundle:add(Bundle.copy_page(root), root.title)
@@ -633,8 +698,100 @@ function Download.run(root, groups, opts)
         failed_images = n_failed_images,
         left_out_images = n_left_out,
         nested_pages = job.nested_added,
+        downloaded_images = job.downloaded_images,
+        downloaded_pages = job.pages_timed,
         reasons = reasons,
     }
+end
+
+-- Refresh ----------------------------------------------------------------------------------------------------------------
+
+-- The data a book carries about itself (see book_data) | nil, error. Old books (before 0.11) have none.
+function Download.read_book_data(path)
+    local Archiver = require("ffi/archiver")
+    local reader = Archiver.Reader:new()
+    if not reader:open(path) then return nil, _("The guide could not be read.") end
+    local raw
+    for entry in reader:iterate() do
+        if entry.path == BOOK_DATA then
+            raw = reader:extractToMemory(entry.path)
+            break
+        end
+        if entry.path:find("^OEBPS/p%d") then break end -- the data comes before the pages: it is not there
+    end
+    reader:close()
+    local ok, data = pcall(rapidjson.decode, raw or "")
+    if not raw or not ok or type(data) ~= "table" or data.format ~= BOOK_FORMAT then
+        return nil, _("This guide was saved with an older version of the plugin and cannot be refreshed. Save it again from Wikivoyage.")
+    end
+    return data
+end
+
+-- The photos of a book: { address = bytes } for the addresses in images ({ address = path in the book }).
+local function read_book_photos(path, images)
+    local Archiver = require("ffi/archiver")
+    local address_of = {}
+    for src, file in pairs(images or {}) do address_of["OEBPS/" .. file] = src end
+    local photos = {}
+    local reader = Archiver.Reader:new()
+    if not reader:open(path) then return photos end
+    for entry in reader:iterate() do
+        local src = address_of[entry.path]
+        if src then photos[src] = reader:extractToMemory(entry.path) end
+    end
+    reader:close()
+    return photos
+end
+
+-- Refreshes a saved guide: makes the book a new download with the same choice would make (the page's groups are sorted
+-- again, so a new district comes in), with the same answers and limits and without questions; pages whose revision did
+-- not change and photos the old book has are taken from it, the rest is downloaded. Replaces the old file.
+-- opts: progress, tmp_dir, cover_ratio. Returns path, stats (with downloaded_pages) | nil, error | nil (cancelled).
+function Download.refresh(path, opts)
+    local progress = opts.progress or TextProgress.new()
+    if not progress:setLabel(_("Reading the guide…")) then return nil end
+    local data, err = Download.read_book_data(path)
+    if not data then return nil, err end
+    local lang = data.lang
+    -- the page itself, with what the page view needs to sort its links into groups
+    if not progress:setLabel(T(_("Loading %1…"), data.root_title)) then return nil end
+    local root
+    root, err = Download.fetch_page(lang, data.root_title, true, opts.progress)
+    release(opts.progress)
+    if not root then return nil, err end
+    local groups, info = Groups.build(root, lang)
+    local selection = data.selection or {}
+    if selection.recommended then
+        groups = Groups.recommended(info.kind, groups)
+    elseif selection.kinds then
+        groups = Groups.of_kinds(groups, selection.kinds)
+    else
+        local keep = {}
+        for _i, t in ipairs(selection.titles or {}) do keep[t] = true end
+        groups = Groups.restrict(groups, keep)
+    end
+    -- the pages of the old book that did not change since
+    if not progress:setLabel(_("Looking for changed pages…")) then return nil end
+    local stored_titles = {}
+    for title in pairs(data.pages or {}) do stored_titles[#stored_titles + 1] = title end
+    table.sort(stored_titles) -- the same requests every time
+    local current, leads_to = run_task(function() return true, Net.fetch_current_revisions(lang, stored_titles) end, opts.progress)
+    release(opts.progress)
+    if not current then return nil, leads_to end
+    local cache = { pages = {}, images = {} }
+    for title, stored in pairs(data.pages or {}) do
+        local now = current[(leads_to or {})[title] or title] or current[stored.title]
+        if stored.revid and now == stored.revid then cache.pages[title] = stored end
+    end
+    if not progress:setLabel(_("Reading the photos of the guide…")) then return nil end
+    cache.images = read_book_photos(path, data.images)
+    local limits = data.limits or {}
+    return Download.run(root, groups, {
+        lang = lang, dir = path:match("^(.*)/[^/]*$") or ".", path = path, tmp_dir = opts.tmp_dir, images = data.images_on,
+        cover_ratio = opts.cover_ratio, cache = cache, selection = selection, answers = data.answers or {},
+        max_pages = limits.max_pages, max_photos_page = limits.max_photos_page, max_photos_total = limits.max_photos_total,
+        progress = opts.progress,
+    })
 end
 
 return Download

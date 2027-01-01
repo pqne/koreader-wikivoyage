@@ -140,7 +140,38 @@ function Net.fetch_ancestors(lang, parent_id)
         list[#list + 1] = a.title
         if a.country then break end
     end
-    return list, chain[1] and chain[1].title
+    local country
+    for _, a in ipairs(chain) do
+        if a.country then country = { title = a.title, en_title = lang == "en" and a.title or a.en_title } end
+    end
+    return list, chain[1] and chain[1].title, country
+end
+
+-- The phrasebooks of a country, in the order its "Talk" section names them (the main language first), at most three,
+-- as titles of this edition. Read from the English country page (the other editions name the section and the phrasebooks
+-- differently); en_title: the country on the English Wikivoyage.
+function Net.fetch_phrasebooks(lang, en_title)
+    if not en_title then return {} end
+    local s = get_json(Api.sections_url("en", en_title))
+    local index = s and Api.parse_section_index(s, { Talk = true })
+    if not index then return {} end
+    local t = get_json(Api.section_url("en", en_title, index))
+    local section = t and Api.parse_page(t)
+    if not section then return {} end
+    local books = {}
+    for _, title in ipairs(Html.linked_titles(section.html, section.articles)) do
+        if title:find(" phrasebook$") then books[#books + 1] = title end
+        if #books == 3 then break end
+    end
+    if lang == "en" or #books == 0 then return books end
+    local in_lang = {}
+    local m = get_json(Api.langlinks_url("en", books, lang))
+    if m then in_lang = Api.parse_en_titles(m) end
+    local list = {}
+    for _, title in ipairs(books) do
+        if in_lang[title] then list[#list + 1] = in_lang[title] end
+    end
+    return list
 end
 
 -- Bytes of a photo of the page for the cover, or nil: the page image if it is a photo (not a map), else the first photo
@@ -213,14 +244,23 @@ function Net.fetch_topics(lang, page, linked)
     return tips, reading
 end
 
--- The newest of these revisions ("2026-12-30T14:02:11Z"), or nil.
-function Net.fetch_newest_revision(lang, revids)
-    local newest
+-- { revision id = time ("2026-12-30T14:02:11Z") } of these revisions.
+function Net.fetch_revision_times(lang, revids)
+    local times = {}
     batched(revids, function(batch) return Api.revisions_url(lang, batch) end, function(t)
-        local time = Api.parse_newest_revision(t)
-        if time and (not newest or time > newest) then newest = time end
+        for id, time in pairs(Api.parse_revision_times(t)) do times[id] = time end
     end)
-    return newest
+    return times
+end
+
+-- The current revision of these pages: { page title = revision id } and { asked title = page it redirects to }.
+function Net.fetch_current_revisions(lang, titles)
+    local current, leads_to = {}, {}
+    batched(titles, function(batch) return Api.current_revisions_url(lang, batch) end, function(t)
+        for title, revid in pairs(Api.parse_current_revisions(t)) do current[title] = revid end
+        for from, to in pairs(Api.parse_redirects(t)) do leads_to[from] = to end
+    end)
+    return current, leads_to
 end
 
 function Net.search(lang, text)

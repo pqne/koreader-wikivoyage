@@ -7,13 +7,15 @@
 --   region   the other articles of its parent region ("More in X")
 --   parents  the pages above it (region, country)
 --   topics   travel topics linked from it (practical advice: Pickpockets, Tipping)
---   reading  background linked from it (history, itineraries: Russian Empire, Via Baltica)
+--   reading  background linked from it (itineraries, themes: Via Baltica, UNESCO World Heritage List)
+--   phrasebook  the phrasebooks of its country (Polish phrasebook for Kraków)
 --   related  every other linked article
 --   nested   the parts of a part (added during the download, see Groups.nested)
 
 local Html = require("wvhtml")
 local _ = require("wvgettext")
 local T = _.template
+local N_ = _.ngettext
 
 local Groups = {}
 
@@ -69,15 +71,16 @@ local GO_NEXT = {
 -- The titles of each kind of group (see the top of the file), each in document order and in only one group. A title that
 -- is a redirect to a page already taken is not taken again (Kraków links "Auschwitz", the region lists
 -- "Auschwitz-Birkenau"), and a link back to the page itself is left out.
--- Uses what Download.fetch_page added to the page: linked, children, redirects_to, region, ancestors, topics, reading.
--- Returns { parts =, around =, region =, parents =, topics =, reading =, related = (lists of titles), region_title = }.
+-- Uses what Download.fetch_page added to the page: linked, children, redirects_to, region, ancestors, topics, reading,
+-- phrasebooks. Returns { parts =, around =, region =, parents =, topics =, reading =, phrasebook =, related = (lists of
+-- titles), region_title = }.
 function Groups.candidates(page, lang)
     local prefix = page.title .. "/"
     local linked = page.linked or Html.linked_titles(page.html, page.articles, page.title)
     local leads_to = page.redirects_to or {}
     local taken = { [page.title] = true }
     local function free(title) return not taken[title] and not taken[leads_to[title] or title] end
-    local c = { parts = {}, around = {}, region = {}, parents = {}, topics = {}, reading = {}, related = {} }
+    local c = { parts = {}, around = {}, region = {}, parents = {}, topics = {}, reading = {}, phrasebook = {}, related = {} }
     local function take(kind, title)
         taken[title] = true
         taken[leads_to[title] or title] = true
@@ -114,6 +117,9 @@ function Groups.candidates(page, lang)
     end
     for _i, title in ipairs(page.ancestors or {}) do
         if free(title) then take("parents", title) end
+    end
+    for _i, title in ipairs(page.phrasebooks or {}) do
+        if free(title) then take("phrasebook", title) end
     end
     for _i, title in ipairs(linked) do
         if free(title) then take("related", title) end
@@ -153,6 +159,11 @@ local DEFS = {
     { kind = "parents", on_cover = false, label = function() return _("Parent regions") end, desc = function() return _("parent regions") end },
     { kind = "topics", on_cover = false, label = function() return _("Travel topics") end, desc = function() return _("travel topics") end },
     { kind = "reading", on_cover = false, label = function() return _("Further reading") end, desc = function() return _("further reading") end },
+    {
+        kind = "phrasebook", on_cover = false,
+        label = function(c) return N_("Phrasebook", "Phrasebooks", #c.phrasebook) end,
+        desc = function(c) return N_("phrasebook", "phrasebooks", #c.phrasebook) end,
+    },
     { kind = "related", on_cover = false, label = function() return _("Related pages") end, desc = function() return _("related pages") end },
 }
 
@@ -183,13 +194,13 @@ end
 
 -- Which groups make the "recommended" (most complete useful) book for a kind of page: a city with everything around it,
 -- a region with its cities, a country with its regions; the parent regions (not continents) of a city, region or district;
--- the travel topics linked from any page; a topic on its own.
+-- the travel topics linked from any page; the phrasebooks of the country; a topic on its own.
 local RECOMMENDED = {
-    city = { parts = true, around = true, region = true, parents = true, topics = true, reading = true },
-    region = { parts = true, parents = true, topics = true, reading = true },
-    country = { parts = true, topics = true, reading = true },
+    city = { parts = true, around = true, region = true, parents = true, topics = true, reading = true, phrasebook = true },
+    region = { parts = true, parents = true, topics = true, reading = true, phrasebook = true },
+    country = { parts = true, topics = true, reading = true, phrasebook = true },
     continent = { topics = true, reading = true },
-    district = { parents = true, topics = true, reading = true },
+    district = { parents = true, topics = true, reading = true, phrasebook = true },
     topic = {},
 }
 

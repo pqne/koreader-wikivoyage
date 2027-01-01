@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+- Refresh saved guides: "Refresh this guide" on the start screen while a guide is open, "Refresh saved guides…" otherwise. A refresh makes the same book a new download with the same choice would make (new districts come in), but downloads only pages and photos that are new or changed; after a plugin update it brings the new features. Books keep what they need for this inside the EPUB; guides saved with earlier versions must be saved once more.
+- Phrasebooks: the phrasebooks of the page's country (from the Talk section of the country page, the main language first) form their own group, included in the recommended book.
+- The About page shows when each page was last edited, and its page names lead to the pages in the book.
+- The first page and the About page say how to update the guide.
+
 ## 0.10.1
 - Links to a place that does not exist in a page (the wiki has some, e.g. "clip joints" in Common scams) no longer end in "Invalid or external link": within a page they are plain text, into another page of the book they go to the start of that page.
 

@@ -16,7 +16,7 @@ mode=publish
 remote=${1:-}
 [ "$mode" = preview ] || : "${remote:?usage: publish-public.sh REMOTE_URL | --preview [REF]}"
 : "${PUBLIC_NAME:?set PUBLIC_NAME}" "${PUBLIC_EMAIL:?set PUBLIC_EMAIL}"
-excludes=(':!.forgejo')
+excludes=(':!.forgejo' ':!AGENTS.md')
 rebuild_from=${REBUILD_FROM:-}
 
 declare -A old_dates=()

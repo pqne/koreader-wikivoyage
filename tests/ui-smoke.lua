@@ -9,6 +9,7 @@ require("setupkoenv")
 G_defaults = require("luadefaults"):open()
 G_reader_settings = require("luasettings"):open(outdir .. "/settings.reader.lua")
 require("document/canvascontext"):init(require("device"))
+dofile((arg[0]:gsub("[^/]*$", "")) .. "fixtures.lua") -- WV_FIXTURES / WV_RECORD: recorded answers instead of the network
 if os.getenv("WV_LANG") then require("gettext").changeLang(os.getenv("WV_LANG")) end -- e.g. de_DE: look at a translation
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -39,6 +40,15 @@ end
 wv:showHome()
 assert(wv.menu, "menu created")
 shot("1-home")
+-- without an open guide the first entry leads to the saved guides (to refresh them)
+do
+    local first = wv.menu.item_table[1]
+    assert(first.text == "Refresh saved guides…", "the first entry of the start screen refreshes saved guides: " .. tostring(first.text))
+    first.callback()
+    assert(wv.menu.title == "Refresh saved guides" or #wv.menu.item_table == 0, "the list of saved guides opens")
+    print("ok   refresh entry:", first.text, "->", #wv.menu.item_table, "guides")
+    wv.menu:onReturn()
+end
 -- the About entry (last on the start screen): version, licenses, project page
 do
     local about = wv.menu.item_table[#wv.menu.item_table]

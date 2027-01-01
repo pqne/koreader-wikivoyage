@@ -177,6 +177,9 @@ eq(parsed.revid, 5, "parse_page revision")
 eq(parsed.en_title, "Frankfurt", "parse_page: the English article")
 eq(Api.parse_en_titles({ query = { pages = { ["1"] = { title = "Krakau", langlinks = { { lang = "en", ["*"] = "Kraków" } } }, ["2"] = { title = "Nirgendwo" } } } })["Krakau"], "Kraków", "parse_en_titles")
 has(Api.en_titles_url("de", { "Krakau" }), "lllang=en", "en_titles_url asks for the English links")
+eq(Api.parse_section_index({ parse = { sections = { { anchor = "Understand", toclevel = 1, index = "1" }, { anchor = "Talk", toclevel = 2, index = "2" }, { anchor = "Talk", toclevel = 1, index = "5" } } } }, { Talk = true }), 5, "the top-level Talk section")
+has(Api.section_url("en", "Latvia", 5), "section=5", "section_url asks for one section")
+eq(Api.parse_en_titles({ query = { pages = { ["1"] = { title = "Polish phrasebook", langlinks = { { lang = "de", ["*"] = "Polnisch" } } } } } })["Polish phrasebook"], "Polnisch", "language links to another edition")
 eq(parsed.parent_id, 19516, "parse_page parent id")
 eq(tostring(parsed.articles["Hesse"]), "true", "parse_page article exists")
 eq(tostring(parsed.articles["Missing"]), "nil", "parse_page red link")
@@ -378,6 +381,17 @@ do
     eq(#Groups.titles(Groups.recommended(info.kind, built)), 6, "the recommended city book leaves out the related pages")
     eq(Groups.nested("Manhattan").label, "Parts of Manhattan", "the parts of a part")
 eq(Groups.kind_label("city"), "City", "the kind of page as a word (first on the cover)")
+-- phrasebooks: their own group, in the recommended book, not on the cover
+do
+    local pb = { title = "Riga", html = '<p><a href="/wiki/Latvian_phrasebook">L</a></p>', articles = { ["Latvian phrasebook"] = true },
+        categories = { "City articles" }, phrasebooks = { "Latvian phrasebook", "Russian phrasebook" } }
+    local pg = Groups.build(pb, "en")
+    eq(#pg .. ":" .. pg[1].kind .. ":" .. pg[1].label .. ":" .. table.concat(pg[1].titles, ","), "1:phrasebook:Phrasebooks:Latvian phrasebook,Russian phrasebook",
+        "the country's phrasebooks are a group of their own, also when the page links one")
+    eq(pg[1].on_cover, false, "phrasebooks are not on the cover")
+    eq(#Groups.recommended("city", pg), 1, "the recommended book has the phrasebooks")
+    eq(#Groups.recommended("continent", pg), 0, "a continent has no phrasebook")
+end
 eq(Groups.kind_label(nil), nil, "no word for an unknown kind")
     eq(Groups.nested("Manhattan").on_cover, false, "the parts of a part are not on the cover")
     local cut = Groups.cut(built, 2)
@@ -462,7 +476,7 @@ has(with_series["OEBPS/content.opf"], '<meta name="calibre:series" content="Wiki
 has(with_series["OEBPS/content.opf"], '<meta name="cover" content="cover-image"/>', "cover meta stays next to the series")
 has(with_series["OEBPS/content.opf"], "<dc:description>A sentence.</dc:description>", "description from the options")
 local with_meta = {}
-for _, fl in ipairs(Epub.build(b, { saved = "1 Jan 2027", date = "2027-01-01", modified = "2026-12-30", subjects = { "Travel guide", "Kraków", "Poland" },
+for _, fl in ipairs(Epub.build(b, { saved = "1 Jan 2027", date = "2027-01-01", modified = "2026-12-30", edited = { ["p001.html"] = "last edited 30 Dec 2026" }, subjects = { "Travel guide", "Kraków", "Poland" },
     source = "https://en.wikivoyage.org/wiki/Krak%C3%B3w", coverage = "Kraków, Małopolskie, Poland" })) do with_meta[fl.path] = fl.data end
 local opf = with_meta["OEBPS/content.opf"]
 has(opf, '<dc:date opf:event="publication">2027-01-01</dc:date>', "publication date")
@@ -471,10 +485,20 @@ has(opf, "<dc:subject>Travel guide</dc:subject>\n    <dc:subject>Kraków</dc:sub
 has(opf, "<dc:source>https://en.wikivoyage.org/wiki/Krak%C3%B3w</dc:source>", "source address")
 has(opf, "<dc:coverage>Kraków, Małopolskie, Poland</dc:coverage>", "the place the book covers")
 has(opf, "<dc:rights>CC BY-SA 4.0</dc:rights>", "license")
+has(with_meta["OEBPS/credits.html"], ">page history</a>, last edited 30 Dec 2026)</li>", "the About page shows when a page was last edited")
+has(with_meta["OEBPS/credits.html"], '<li><a href="p001.html">Frankfurt</a> (<a class="wvext" href=', "the page name on the About page leads to the page in the book")
 has(opf, '<metadata xmlns:opf="http://www.idpf.org/2007/opf">', "the opf prefix is declared for the attributes")
 lacks(by_path["OEBPS/content.opf"], "<dc:date", "no dates unless given")
-eq(Api.parse_newest_revision({ query = { pages = { ["1"] = { revisions = { { timestamp = "2026-12-30T14:02:11Z" } } }, ["2"] = { revisions = { { timestamp = "2025-01-01T00:00:00Z" } } } } } }), "2026-12-30T14:02:11Z", "the newest revision")
+local times = Api.parse_revision_times({ query = { pages = { ["1"] = { revisions = { { revid = 5, timestamp = "2026-12-30T14:02:11Z" } } }, ["2"] = { revisions = { { revid = 7, timestamp = "2025-01-01T00:00:00Z" } } } } } })
+eq(times[5] .. " " .. times[7], "2026-12-30T14:02:11Z 2025-01-01T00:00:00Z", "the time of each revision")
 has(Api.revisions_url("en", { 5, 7 }), "revids=5%7C7", "revisions_url asks for the revision ids")
+has(Api.current_revisions_url("en", { "Riga", "Vecrīga" }), "rvprop=ids", "current_revisions_url asks for the current revision")
+local current = Api.parse_current_revisions({ query = { pages = { ["1"] = { title = "Riga", revisions = { { revid = 42 } } }, ["2"] = { title = "Missing", missing = "" } } } })
+eq(tostring(current["Riga"]) .. " " .. tostring(current["Missing"]), "42 nil", "the current revision of each page")
+local with_extra = {}
+for _, fl in ipairs(Epub.build(b, { saved = "1 Jan 2027", extra_files = { { path = "wikivoyage/book.json", data = "{}" } } })) do with_extra[fl.path] = fl.data end
+eq(with_extra["wikivoyage/book.json"], "{}", "extra files go into the EPUB")
+lacks(with_extra["OEBPS/content.opf"], "book.json", "extra files are not part of the book's manifest")
 
 -- grouped TOC: a group label is a top-level entry, its pages one level below
 b.pages[2].group = "Parts of Frankfurt"
@@ -545,6 +569,11 @@ local about_book = Epub.build(b, { saved = "2026-12-30", about = { title = "Übe
 local about_text
 for _, fl in ipairs(about_book) do if fl.path == "OEBPS/credits.html" then about_text = fl.data end end
 has(about_text, "Erzeugt am 2026-12-30 mit dem Plugin v0.2.0.", "about text from the plugin")
+local update_book = {}
+for _, fl in ipairs(Epub.build(b, { saved = "2026-12-30", basics = { title = "How", items = { "One" }, update = "To update this guide: tap Refresh." },
+    about = { update = "To update this guide: tap Refresh." } })) do update_book[fl.path] = fl.data end
+has(update_book["OEBPS/basics.html"], "</ul>\n<p>To update this guide: tap Refresh.</p>", "the first page says how to update the guide")
+has(update_book["OEBPS/credits.html"], "page history</a>)</li>\n</ul>\n<p>To update this guide: tap Refresh.</p>", "the About page says it again, below the pages and their dates")
 has(credits, "https://en.wikivoyage.org/w/index.php?title=Frankfurt/Altstadt&amp;action=history", "credits history link")
 has(credits, "https://creativecommons.org/licenses/by-sa/4.0/", "credits license link")
 has(by_path["OEBPS/content.opf"], '<itemref idref="credits"/>', "credits in the spine")
@@ -610,6 +639,24 @@ for _, code in ipairs(L10n.LANGUAGES) do
     eq(table.concat(r.stale, " | "), "", code .. ": no string the plugin does not have")
 end
 Gettext.use(nil, nil)
+
+-- rule 1 of docs/architecture.md: the pure modules require only each other (KOReader modules only through pcall)
+do
+    local pure = { wvhtml = true, wvapi = true, wvgroups = true, wvbundle = true, wvepub = true, wvgettext = true }
+    for name in pairs(pure) do
+        local fh = assert(io.open(plugin .. "/" .. name .. ".lua", "rb"))
+        local src = fh:read("*a")
+        fh:close()
+        local foreign = {}
+        for before, module in src:gmatch('([%w_%.%(]*)require%("([^"]+)"%)') do
+            if not pure[module] and not before:find("pcall", 1, true) then foreign[#foreign + 1] = module end
+        end
+        for module in src:gmatch('pcall%(require,%s*"([^"]+)"%)') do
+            if module ~= "ffi/util" and module ~= "gettext" and module ~= "datetime" then foreign[#foreign + 1] = module end
+        end
+        eq(table.concat(foreign, ", "), "", name .. " requires only pure modules")
+    end
+end
 
 print(string.format("%d checks, %d failures", count, failures))
 os.exit(failures == 0 and 0 or 1)
