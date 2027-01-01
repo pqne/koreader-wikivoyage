@@ -400,6 +400,20 @@ eq(Groups.kind_label(nil), nil, "no word for an unknown kind")
     eq(#only .. ":" .. only[1].label, "1:More in Małopolskie", "restrict keeps the groups of the chosen titles")
 end
 
+-- links to redirects lead into the book once their target is known
+eq(table.concat(Html.redirect_links('<a href="/wiki/Krakow" class="mw-redirect" title="Krakow">K</a> <a href="/wiki/Tarn%C3%B3w">T</a> <a class="x mw-redirect" href="/wiki/Krakow">again</a>'), ","), "Krakow", "redirect_links: the links the wiki marks as redirects, once")
+has(Api.redirects_url("en", { "Krakow" }), "redirects=1", "redirects_url")
+do
+    local rb = Bundle.new("en")
+    rb:add({ title = "Kraków", pageid = 1, revid = 1, html = "<p>x</p>", articles = {}, redirects = {} }, "Kraków")
+    rb:add({ title = "Kraków/Kazimierz", pageid = 2, revid = 2, html = '<p><a href="/wiki/Krakow" class="mw-redirect" title="Krakow">Kraków</a></p>', articles = { Krakow = true }, redirects = {} }, "Kraków/Kazimierz")
+    eq(table.concat(rb:unresolved_redirects(), ","), "Krakow", "the bundle lists the redirect links it cannot resolve")
+    rb:add_alias("Krakow", "Kraków")
+    eq(#rb:unresolved_redirects(), 0, "after the lookup nothing is left")
+    rb:finalize({})
+    has(rb.pages[2].body, '<a href="p001.html">Kraków</a>', "a link to a redirect leads to the page in the book")
+end
+
 -- bundle + epub
 local function mkpage(ttl, html, extra)
     local p = { title = ttl, pageid = 1, revid = 2, html = html, sections = {}, articles = { Hesse = true, Frankfurt = true, ["Frankfurt/Altstadt"] = true }, redirects = {} }

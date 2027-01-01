@@ -15,9 +15,6 @@ msgstr ""
 msgid "Wikivoyage %1 page:\n%2"
 msgstr ""
 
-msgid "no limit"
-msgstr ""
-
 msgid "Cancel"
 msgstr ""
 
@@ -34,33 +31,6 @@ msgid "Browse by continent"
 msgstr ""
 
 msgid "Language: %1"
-msgstr ""
-
-msgid "Include photos: %1"
-msgstr ""
-
-msgid "yes"
-msgstr ""
-
-msgid "no"
-msgstr ""
-
-msgid "Photos per page: %1"
-msgstr ""
-
-msgid "Photos per book: %1"
-msgstr ""
-
-msgid "Pages per download: %1"
-msgstr ""
-
-msgid "Cover shape: %1"
-msgstr ""
-
-msgid "fits this screen"
-msgstr ""
-
-msgid "classic (2:3)"
 msgstr ""
 
 msgid "Save folder: %1"
@@ -109,6 +79,9 @@ msgid "%1: not refreshed (%2)"
 msgstr ""
 
 msgid "%1: refresh canceled"
+msgstr ""
+
+msgid "%1: up to date"
 msgstr ""
 
 msgid "%1: %2 of %3 pages new or changed, %4 new photos."
@@ -433,10 +406,49 @@ msgstr ""
 msgid "This guide was saved with an older version of the plugin and cannot be refreshed. Save it again from Wikivoyage."
 msgstr ""
 
+msgid "yes"
+msgstr ""
+
+msgid "no"
+msgstr ""
+
+msgid "classic (2:3)"
+msgstr ""
+
+msgid "fits this screen"
+msgstr ""
+
+msgid "no limit"
+msgstr ""
+
+msgid "Include photos: %1"
+msgstr ""
+
+msgid "Photos per page: %1"
+msgstr ""
+
+msgid "Photos per book: %1"
+msgstr ""
+
+msgid "Pages per download: %1"
+msgstr ""
+
+msgid "Cover shape: %1"
+msgstr ""
+
+msgid "Settings of “%1” differ from current settings (book → now):"
+msgstr ""
+
 msgid "Reading the guide…"
 msgstr ""
 
 msgid "Looking for changed pages…"
+msgstr ""
+
+msgid "Keep book settings"
+msgstr ""
+
+msgid "Use current settings"
 msgstr ""
 
 msgid "Reading the photos of the guide…"

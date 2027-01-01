@@ -263,6 +263,15 @@ function Net.fetch_current_revisions(lang, titles)
     return current, leads_to
 end
 
+-- { [title] = page it redirects to } for these titles.
+function Net.fetch_redirects(lang, titles)
+    local map = {}
+    batched(titles, function(batch) return Api.redirects_url(lang, batch) end, function(t)
+        for from, to in pairs(Api.parse_redirects(t)) do map[from] = to end
+    end)
+    return map
+end
+
 function Net.search(lang, text)
     local t, err = get_json(Api.search_url(lang, text))
     if not t then return nil, err end

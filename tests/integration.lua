@@ -124,10 +124,63 @@ do
     local data = Download.read_book_data(path)
     check(type(data) == "table" and data.root_title == root.title and data.selection.kinds and data.selection.kinds.parts,
         "the book keeps its choice of pages for a refresh")
+    -- nothing changed: the book is left as it is (not even written again)
+    local inode = lfs.attributes(path, "ino")
     local refreshed, rs = Download.refresh(path, { tmp_dir = outdir })
-    check(refreshed == path and rs.pages == base.pages and rs.downloaded_pages == 0,
-        "a refresh of an unchanged guide makes the same " .. tostring(rs and rs.pages) .. " pages without downloading them")
-    check(rs.downloaded_images == 0 and rs.images == base.images, "its photos come from the old book (" .. tostring(rs.images) .. ")")
+    check(refreshed == path and rs.up_to_date and rs.pages == base.pages and rs.downloaded_pages == 0,
+        "a refresh of an unchanged guide finds it up to date (" .. tostring(rs and rs.pages) .. " pages)")
+    check(lfs.attributes(path, "ino") == inode, "an up-to-date guide is not written again")
+    -- other settings now: the question lists the differences; the book's settings change nothing, the current ones rebuild
+    local real_choose = Download.choose
+    local question
+    local current = { images = images, cover_shape = "classic" }
+    Download.choose = function(text, options) question = text; return options[1][2] end
+    local _, kept = Download.refresh(path, { tmp_dir = outdir, current = current })
+    check(question and question:find("Cover shape: fits this screen → classic (2:3)", 1, true) and not question:find("Include photos", 1, true) and kept.up_to_date,
+        "different settings are asked about (only the ones that differ); keeping the book's changes nothing")
+    question = nil
+    local _, same = Download.refresh(path, { tmp_dir = outdir, current = { images = images, cover_shape = "screen" } })
+    check(question == nil and same.up_to_date, "no question when the settings are the same")
+    Download.choose = function(_, options) return options[#options][2] end
+    local _, rebuilt = Download.refresh(path, { tmp_dir = outdir, current = current })
+    Download.choose = real_choose
+    check(rebuilt and not rebuilt.up_to_date and rebuilt.downloaded_pages == 0 and rebuilt.downloaded_images == 0 and rebuilt.images == base.images,
+        "the current settings rebuild the book from its own pages and photos (" .. tostring(rebuilt and rebuilt.images) .. " photos)")
+    if images then
+        -- photos switched off now, and the current settings chosen: the rebuilt book has none
+        Download.choose = function(_, options) return options[#options][2] end
+        local _, text_only = Download.refresh(path, { tmp_dir = outdir, current = { images = false, cover_shape = "classic" } })
+        Download.choose = real_choose
+        check(text_only and text_only.images == 0 and text_only.downloaded_pages == 0, "the current settings without photos make a book without photos")
+        local _, back = Download.run(root, groups, { lang = lang, dir = outdir, images = images, selection = { kinds = kinds } })
+        check(back, "the book with photos again")
+    end
+    -- a guide saved with 0.11.0 (its data has no record of what it was made from): refreshed by rebuilding it
+    do
+        local Archiver = require("ffi/archiver")
+        local rapidjson = require("rapidjson")
+        local reader, files = Archiver.Reader:new(), {}
+        assert(reader:open(path))
+        for entry in reader:iterate() do
+            if entry.mode == "file" and entry.path ~= "mimetype" then
+                files[#files + 1] = { path = entry.path, data = reader:extractToMemory(entry.path), store = entry.path:find("^OEBPS/images/") ~= nil }
+            end
+        end
+        reader:close()
+        for _i, file in ipairs(files) do
+            if file.path == Download.BOOK_DATA then
+                local old_data = rapidjson.decode(file.data)
+                old_data.built = nil
+                file.data = rapidjson.encode(old_data)
+            end
+        end
+        assert(require("wvepub").write(files, path, Archiver))
+        local _, older = Download.refresh(path, { tmp_dir = outdir })
+        check(older and not older.up_to_date and older.downloaded_pages == 0 and older.pages == base.pages,
+            "a guide saved with 0.11.0 is rebuilt from its own pages")
+        local _, after = Download.refresh(path, { tmp_dir = outdir })
+        check(after and after.up_to_date, "and is up to date after that")
+    end
     -- one page changed on the wiki since: only that one is downloaded again
     local changed_title = groups[1].titles[1]
     local real_current = Net.fetch_current_revisions
@@ -153,7 +206,6 @@ do
     check(pick2 and pick2.pages == pick.pages and pick.pages == 4, "hand-picked pages stay the hand-picked ones")
     -- the answer to the photo limit is given again, without asking
     if images then
-        local real_choose = Download.choose
         Download.choose = function(text, options)
             if text:find("photo", 1, true) then return false end -- "only"
             return options[1][2]
@@ -161,7 +213,16 @@ do
         local _, limited = Download.run(root, groups, { lang = lang, dir = outdir, images = true, max_photos_page = 2, selection = { kinds = kinds }, progress = progress })
         local asked = 0
         Download.choose = function(_, options) asked = asked + 1; return options[#options][2] end
+        -- a changed page makes it a rebuild, in which the stored answers are used
+        real_current = Net.fetch_current_revisions
+        Net.fetch_current_revisions = function(...)
+            local cur, leads_to = real_current(...)
+            local t = groups[1].titles[1]
+            cur[leads_to[t] or t] = (cur[leads_to[t] or t] or 0) + 1
+            return cur, leads_to
+        end
         local _, again = Download.refresh(path, { tmp_dir = outdir, progress = progress })
+        Net.fetch_current_revisions = real_current
         Download.choose = real_choose
         check(asked == 0 and again and again.left_out_images == limited.left_out_images and again.left_out_images > 0,
             "a refresh gives the stored answers (photo limit: " .. tostring(again and again.left_out_images) .. " left out, asked " .. asked .. " times)")

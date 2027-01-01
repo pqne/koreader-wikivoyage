@@ -17,9 +17,6 @@ msgstr "Abrir en Wikivoyage"
 msgid "Wikivoyage %1 page:\n%2"
 msgstr "Página de Wikivoyage (%1):\n%2"
 
-msgid "no limit"
-msgstr "sin límite"
-
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -37,33 +34,6 @@ msgstr "Explorar por continente"
 
 msgid "Language: %1"
 msgstr "Idioma: %1"
-
-msgid "Include photos: %1"
-msgstr "Incluir fotos: %1"
-
-msgid "yes"
-msgstr "sí"
-
-msgid "no"
-msgstr "no"
-
-msgid "Photos per page: %1"
-msgstr "Fotos por página: %1"
-
-msgid "Photos per book: %1"
-msgstr "Fotos por libro: %1"
-
-msgid "Pages per download: %1"
-msgstr "Páginas por descarga: %1"
-
-msgid "Cover shape: %1"
-msgstr "Forma de la portada: %1"
-
-msgid "fits this screen"
-msgstr "se ajusta a esta pantalla"
-
-msgid "classic (2:3)"
-msgstr "clásica (2:3)"
 
 msgid "Save folder: %1"
 msgstr "Carpeta de destino: %1"
@@ -112,6 +82,9 @@ msgstr "%1: no actualizada (%2)"
 
 msgid "%1: refresh canceled"
 msgstr "%1: actualización cancelada"
+
+msgid "%1: up to date"
+msgstr "%1: actualizada"
 
 msgid "%1: %2 of %3 pages new or changed, %4 new photos."
 msgstr "%1: %2 de %3 páginas nuevas o cambiadas, %4 fotos nuevas."
@@ -435,11 +408,50 @@ msgstr "No se pudo leer la guía."
 msgid "This guide was saved with an older version of the plugin and cannot be refreshed. Save it again from Wikivoyage."
 msgstr "Esta guía se guardó con una versión anterior del complemento y no se puede actualizar. Guárdala de nuevo desde Wikivoyage."
 
+msgid "yes"
+msgstr "sí"
+
+msgid "no"
+msgstr "no"
+
+msgid "classic (2:3)"
+msgstr "clásica (2:3)"
+
+msgid "fits this screen"
+msgstr "se ajusta a esta pantalla"
+
+msgid "no limit"
+msgstr "sin límite"
+
+msgid "Include photos: %1"
+msgstr "Incluir fotos: %1"
+
+msgid "Photos per page: %1"
+msgstr "Fotos por página: %1"
+
+msgid "Photos per book: %1"
+msgstr "Fotos por libro: %1"
+
+msgid "Pages per download: %1"
+msgstr "Páginas por descarga: %1"
+
+msgid "Cover shape: %1"
+msgstr "Forma de la portada: %1"
+
+msgid "Settings of “%1” differ from current settings (book → now):"
+msgstr "Ajustes de “%1” distintos de los actuales (libro → ahora):"
+
 msgid "Reading the guide…"
 msgstr "Leyendo la guía…"
 
 msgid "Looking for changed pages…"
 msgstr "Buscando páginas cambiadas…"
+
+msgid "Keep book settings"
+msgstr "Mantener ajustes del libro"
+
+msgid "Use current settings"
+msgstr "Usar ajustes actuales"
 
 msgid "Reading the photos of the guide…"
 msgstr "Leyendo las fotos de la guía…"

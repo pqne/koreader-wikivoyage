@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+- A refresh leaves a guide that did not change as it is ("Kraków: up to date"): no rebuild, the file is not written again.
+- A refresh uses the settings the guide was made with (photos, limits, cover shape). When they differ from the current ones it asks, listing only the differences, whether to keep the book's settings or use the current ones.
+- Links to another name of a page in the book (a redirect, such as "Krakow" on the Kazimierz page) lead to that page instead of the internet.
+
 ## 0.11.0
 - Refresh saved guides: "Refresh this guide" on the start screen while a guide is open, "Refresh saved guides…" otherwise. A refresh makes the same book a new download with the same choice would make (new districts come in), but downloads only pages and photos that are new or changed; after a plugin update it brings the new features. Books keep what they need for this inside the EPUB; guides saved with earlier versions must be saved once more.
 - Phrasebooks: the phrasebooks of the page's country (from the Talk section of the country page, the main language first) form their own group, included in the recommended book.

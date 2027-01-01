@@ -180,6 +180,16 @@ function Api.children_url(lang, titles)
     })
 end
 
+-- Where these titles lead (the answer has "normalized" and "redirects", see Api.parse_redirects).
+function Api.redirects_url(lang, titles)
+    return Api.build_url(lang, {
+        { "action", "query" },
+        { "format", "json" },
+        { "redirects", "1" },
+        { "titles", table.concat(titles, "|") },
+    })
+end
+
 -- { [title as asked] = title it leads to } for the titles of the response that are redirects (the page "Auschwitz" is
 -- "Auschwitz-Birkenau"): two titles of one book that lead to the same page would be one page.
 function Api.parse_redirects(t)

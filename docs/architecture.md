@@ -18,7 +18,7 @@ emulator (`tests/*.lua` except `unit.lua`).
 | `wvnet` | runtime | HTTP (retries on 429/503) and the multi-request lookups (children, topics, ancestors, phrasebooks, revisions). |
 | `wvcover` | runtime | The cover image, drawn with KOReader's widgets. |
 | `wvprogress` | runtime | The progress dialog; it is also the "trap widget" that cancels a running request. |
-| `wvdownload` | runtime | Requests in Trapper subprocesses (`run_task`, `run_bytes`), page context (`fetch_page`), questions during a download (`choose`), the four steps of `Download.run` (pages, parts of the parts, photos, book), the book's translated texts, the data a book carries about itself (`wikivoyage/book.json` in the EPUB: the choice of pages, the answers, the limits, the pages as the wiki gave them, the photo addresses) and `Download.refresh`. |
+| `wvdownload` | runtime | Requests in Trapper subprocesses (`run_task`, `run_bytes`), page context (`fetch_page`), questions during a download (`choose`), the four steps of `Download.run` (pages, parts of the parts, photos, book), the book's translated texts and the menu lines of the book settings (`setting_line`, also used by the start screen), the data a book carries about itself (`wikivoyage/book.json` in the EPUB: the choice of pages, the answers, the limits, the pages as the wiki gave them, the photo addresses) and `Download.refresh`. |
 | `main.lua` | runtime | Menus, settings, the start screen, the page view, download dialogs and results. |
 
 ## Rules
@@ -40,6 +40,9 @@ emulator (`tests/*.lua` except `unit.lua`).
    categories, for other editions through the English titles of their articles.
 7. **A refresh is a download.** `Download.refresh` sorts the page's links into groups again and applies the stored choice and
    answers, then runs `Download.run` with a cache made of the old book's unchanged pages and its photos: the result must be
-   the book a new download with the same choice makes. No second code path for building a refreshed book.
+   the book a new download with the same choice makes. No second code path for building a refreshed book. The book keeps the
+   settings it was made with (photos, limits, cover shape); when they differ from the current ones the user chooses, and a
+   refresh that would change nothing (no page downloaded, same pages, same plugin version and settings) leaves the file as it
+   is.
 8. **A download never fails because of an extra.** The cover photo, the revision dates and the phrasebooks are optional: a
    failed request leaves them out.

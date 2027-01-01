@@ -17,9 +17,6 @@ msgstr "Openen in Wikivoyage"
 msgid "Wikivoyage %1 page:\n%2"
 msgstr "Wikivoyage-pagina (%1):\n%2"
 
-msgid "no limit"
-msgstr "geen limiet"
-
 msgid "Cancel"
 msgstr "Annuleren"
 
@@ -37,33 +34,6 @@ msgstr "Bladeren per continent"
 
 msgid "Language: %1"
 msgstr "Taal: %1"
-
-msgid "Include photos: %1"
-msgstr "Foto's opnemen: %1"
-
-msgid "yes"
-msgstr "ja"
-
-msgid "no"
-msgstr "nee"
-
-msgid "Photos per page: %1"
-msgstr "Foto's per pagina: %1"
-
-msgid "Photos per book: %1"
-msgstr "Foto's per boek: %1"
-
-msgid "Pages per download: %1"
-msgstr "Pagina's per download: %1"
-
-msgid "Cover shape: %1"
-msgstr "Vorm van de kaft: %1"
-
-msgid "fits this screen"
-msgstr "passend bij dit scherm"
-
-msgid "classic (2:3)"
-msgstr "klassiek (2:3)"
 
 msgid "Save folder: %1"
 msgstr "Opslagmap: %1"
@@ -112,6 +82,9 @@ msgstr "%1: niet bijgewerkt (%2)"
 
 msgid "%1: refresh canceled"
 msgstr "%1: bijwerken geannuleerd"
+
+msgid "%1: up to date"
+msgstr "%1: actueel"
 
 msgid "%1: %2 of %3 pages new or changed, %4 new photos."
 msgstr "%1: %2 van %3 pagina's nieuw of gewijzigd, %4 nieuwe foto's."
@@ -435,11 +408,50 @@ msgstr "De gids kon niet worden gelezen."
 msgid "This guide was saved with an older version of the plugin and cannot be refreshed. Save it again from Wikivoyage."
 msgstr "Deze gids is opgeslagen met een oudere versie van de plug-in en kan niet worden bijgewerkt. Sla hem opnieuw op vanuit Wikivoyage."
 
+msgid "yes"
+msgstr "ja"
+
+msgid "no"
+msgstr "nee"
+
+msgid "classic (2:3)"
+msgstr "klassiek (2:3)"
+
+msgid "fits this screen"
+msgstr "passend bij dit scherm"
+
+msgid "no limit"
+msgstr "geen limiet"
+
+msgid "Include photos: %1"
+msgstr "Foto's opnemen: %1"
+
+msgid "Photos per page: %1"
+msgstr "Foto's per pagina: %1"
+
+msgid "Photos per book: %1"
+msgstr "Foto's per boek: %1"
+
+msgid "Pages per download: %1"
+msgstr "Pagina's per download: %1"
+
+msgid "Cover shape: %1"
+msgstr "Vorm van de kaft: %1"
+
+msgid "Settings of “%1” differ from current settings (book → now):"
+msgstr "Instellingen van “%1” wijken af van de huidige (boek → nu):"
+
 msgid "Reading the guide…"
 msgstr "Gids lezen…"
 
 msgid "Looking for changed pages…"
 msgstr "Gewijzigde pagina's zoeken…"
+
+msgid "Keep book settings"
+msgstr "Boekinstellingen houden"
+
+msgid "Use current settings"
+msgstr "Huidige instellingen gebruiken"
 
 msgid "Reading the photos of the guide…"
 msgstr "Foto's van de gids lezen…"

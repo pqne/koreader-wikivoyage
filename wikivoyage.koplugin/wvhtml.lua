@@ -125,6 +125,23 @@ function Html.linked_titles(html, articles, self_title)
     return list
 end
 
+-- The titles of the links that the wiki marks as redirects ("Krakow" for "Kraków": class mw-redirect), in order, each once.
+function Html.redirect_links(html)
+    local seen, list = {}, {}
+    for attrs in html:gmatch("<a(%s[^>]*)>") do
+        local class = attrs:match('%sclass="([^"]*)"')
+        if class and (" " .. class .. " "):find(" mw-redirect ", 1, true) then
+            local href = attrs:match('%shref="([^"]*)"')
+            local title = href and Html.title_from_href(href)
+            if title and not seen[title] then
+                seen[title] = true
+                list[#list + 1] = title
+            end
+        end
+    end
+    return list
+end
+
 -- Linked titles inside the level-2 section whose heading id is in anchors (set), e.g. "Go_next".
 function Html.section_links(html, anchors, articles, self_title)
     local best

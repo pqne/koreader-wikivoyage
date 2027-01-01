@@ -40,6 +40,26 @@ function Bundle:add(page, requested_title)
     return true
 end
 
+-- Another title that leads to a page of the bundle (a redirect such as "Krakow" for "Kraków").
+function Bundle:add_alias(from, to)
+    if not self.by_title[from] then self.alias[from] = to end
+end
+
+-- The links of the pages that the wiki marks as redirects and that do not lead into the bundle yet (to be looked up).
+function Bundle:unresolved_redirects()
+    local seen, list = {}, {}
+    for _, page in ipairs(self.pages) do
+        for _i, title in ipairs(Html.redirect_links(page.html or "")) do
+            if not seen[title] and not self:resolve(title) then
+                seen[title] = true
+                list[#list + 1] = title
+            end
+        end
+    end
+    table.sort(list)
+    return list
+end
+
 function Bundle:resolve(title)
     local page = self.by_title[title]
     if not page and self.alias[title] then page = self.by_title[self.alias[title]] end

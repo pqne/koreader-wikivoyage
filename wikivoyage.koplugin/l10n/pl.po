@@ -17,9 +17,6 @@ msgstr "Otwórz w Wikivoyage"
 msgid "Wikivoyage %1 page:\n%2"
 msgstr "Strona Wikivoyage (%1):\n%2"
 
-msgid "no limit"
-msgstr "bez limitu"
-
 msgid "Cancel"
 msgstr "Anuluj"
 
@@ -37,33 +34,6 @@ msgstr "Przeglądaj według kontynentu"
 
 msgid "Language: %1"
 msgstr "Język: %1"
-
-msgid "Include photos: %1"
-msgstr "Dołącz zdjęcia: %1"
-
-msgid "yes"
-msgstr "tak"
-
-msgid "no"
-msgstr "nie"
-
-msgid "Photos per page: %1"
-msgstr "Zdjęć na stronę: %1"
-
-msgid "Photos per book: %1"
-msgstr "Zdjęć w książce: %1"
-
-msgid "Pages per download: %1"
-msgstr "Stron na pobranie: %1"
-
-msgid "Cover shape: %1"
-msgstr "Kształt okładki: %1"
-
-msgid "fits this screen"
-msgstr "dopasowany do ekranu"
-
-msgid "classic (2:3)"
-msgstr "klasyczny (2:3)"
 
 msgid "Save folder: %1"
 msgstr "Folder zapisu: %1"
@@ -112,6 +82,9 @@ msgstr "%1: nie odświeżono (%2)"
 
 msgid "%1: refresh canceled"
 msgstr "%1: odświeżanie anulowane"
+
+msgid "%1: up to date"
+msgstr "%1: aktualny"
 
 msgid "%1: %2 of %3 pages new or changed, %4 new photos."
 msgstr "%1: nowe lub zmienione strony: %2 z %3, nowe zdjęcia: %4."
@@ -440,11 +413,50 @@ msgstr "Nie można odczytać przewodnika."
 msgid "This guide was saved with an older version of the plugin and cannot be refreshed. Save it again from Wikivoyage."
 msgstr "Ten przewodnik zapisano starszą wersją wtyczki i nie można go odświeżyć. Zapisz go ponownie z Wikivoyage."
 
+msgid "yes"
+msgstr "tak"
+
+msgid "no"
+msgstr "nie"
+
+msgid "classic (2:3)"
+msgstr "klasyczny (2:3)"
+
+msgid "fits this screen"
+msgstr "dopasowany do ekranu"
+
+msgid "no limit"
+msgstr "bez limitu"
+
+msgid "Include photos: %1"
+msgstr "Dołącz zdjęcia: %1"
+
+msgid "Photos per page: %1"
+msgstr "Zdjęć na stronę: %1"
+
+msgid "Photos per book: %1"
+msgstr "Zdjęć w książce: %1"
+
+msgid "Pages per download: %1"
+msgstr "Stron na pobranie: %1"
+
+msgid "Cover shape: %1"
+msgstr "Kształt okładki: %1"
+
+msgid "Settings of “%1” differ from current settings (book → now):"
+msgstr "Ustawienia „%1” różnią się od obecnych (książka → teraz):"
+
 msgid "Reading the guide…"
 msgstr "Odczytywanie przewodnika…"
 
 msgid "Looking for changed pages…"
 msgstr "Szukanie zmienionych stron…"
+
+msgid "Keep book settings"
+msgstr "Zachowaj ustawienia książki"
+
+msgid "Use current settings"
+msgstr "Użyj obecnych ustawień"
 
 msgid "Reading the photos of the guide…"
 msgstr "Odczytywanie zdjęć przewodnika…"

@@ -137,10 +137,6 @@ local function limit_value(v)
     return nil
 end
 
-local function limit_text(v)
-    return v and tostring(v) or _("no limit")
-end
-
 function Wikivoyage:maxPages()
     return limit_value(self.settings:readSetting("max_pages"))
 end
@@ -163,10 +159,26 @@ end
 
 -- Width / height of this device's screen in portrait (nil when the user wants the classic 2:3 cover).
 function Wikivoyage:coverRatio()
-    if self.settings:readSetting("cover_shape", "screen") ~= "screen" then return nil end
+    if self:coverShape() ~= "screen" then return nil end
+    return self:screenRatio()
+end
+
+function Wikivoyage:coverShape()
+    return self.settings:readSetting("cover_shape", "screen")
+end
+
+function Wikivoyage:screenRatio()
     local Screen = require("device").screen
     local w, h = Screen:getWidth(), Screen:getHeight()
     return math.min(w, h) / math.max(w, h)
+end
+
+-- The start screen's settings that shape a book (kept in the book; a refresh compares them).
+function Wikivoyage:bookSettings()
+    return {
+        images = self:withImages(), max_pages = self:maxPages(), max_photos_page = self:photosPerPage(),
+        max_photos_total = self:photosPerBook(), cover_shape = self:coverShape(),
+    }
 end
 
 function Wikivoyage:withImages()
@@ -321,25 +333,25 @@ function Wikivoyage:viewHome()
         callback = function() self:languageDialog() end,
     })
     table.insert(items, {
-        text = T(_("Include photos: %1"), self:withImages() and _("yes") or _("no")),
+        text = Download.setting_line("images", self:withImages()),
         callback = function() self:changeSetting("images", not self:withImages()) end,
     })
     if self:withImages() then
         table.insert(items, {
-            text = T(_("Photos per page: %1"), limit_text(self:photosPerPage())),
+            text = Download.setting_line("max_photos_page", self:photosPerPage() or false),
             callback = function() self:changeSetting("photos_per_page", next_choice(PHOTOS_PAGE_CHOICES, self:photosPerPage() or 0)) end,
         })
         table.insert(items, {
-            text = T(_("Photos per book: %1"), limit_text(self:photosPerBook())),
+            text = Download.setting_line("max_photos_total", self:photosPerBook() or false),
             callback = function() self:changeSetting("photos_per_book", next_choice(PHOTOS_BOOK_CHOICES, self:photosPerBook() or 0)) end,
         })
     end
     table.insert(items, {
-        text = T(_("Pages per download: %1"), limit_text(self:maxPages())),
+        text = Download.setting_line("max_pages", self:maxPages() or false),
         callback = function() self:changeSetting("max_pages", next_choice(MAX_PAGES_CHOICES, self:maxPages() or 0)) end,
     })
     table.insert(items, {
-        text = T(_("Cover shape: %1"), self:coverRatio() and _("fits this screen") or _("classic (2:3)")),
+        text = Download.setting_line("cover_shape", self:coverShape()),
         callback = function() self:changeSetting("cover_shape", self:coverRatio() and "classic" or "screen") end,
     })
     table.insert(items, {
@@ -411,7 +423,8 @@ function Wikivoyage:refreshGuides(paths)
             local progress = Progress:new{ title = T(_("Refreshing %1"), name) }
             progress:show()
             local ok, result, stats = pcall(Download.refresh, path, {
-                progress = progress, tmp_dir = DataStorage:getDataDir() .. "/cache", cover_ratio = self:coverRatio(),
+                progress = progress, tmp_dir = DataStorage:getDataDir() .. "/cache", current = self:bookSettings(),
+                screen_ratio = self:screenRatio(),
             })
             progress:close()
             Trapper:reset()
@@ -424,6 +437,8 @@ function Wikivoyage:refreshGuides(paths)
                     break
                 end
                 lines[#lines + 1] = T(_("%1: not refreshed (%2)"), name, tostring(stats))
+            elseif stats.up_to_date then
+                lines[#lines + 1] = T(_("%1: up to date"), name)
             else
                 lines[#lines + 1] = T(_("%1: %2 of %3 pages new or changed, %4 new photos."), name, stats.downloaded_pages, stats.pages, stats.downloaded_images)
                 if path == open then reload = true end
@@ -697,6 +712,7 @@ function Wikivoyage:runDownload(page, groups, cache, selection)
         tmp_dir = DataStorage:getDataDir() .. "/cache",
         images = self:withImages(),
         cover_ratio = self:coverRatio(),
+        cover_shape = self:coverShape(),
         max_pages = self:maxPages(),
         max_photos_page = self:photosPerPage(),
         max_photos_total = self:photosPerBook(),
