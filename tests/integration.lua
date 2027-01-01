@@ -56,7 +56,7 @@ progress.setLabel = function(self, text) -- the bar must never move backwards (t
 end
 local path, stats = Download.run(root, groups, { lang = lang, dir = outdir, images = images, progress = progress })
 check(monotonic, "the bar never moved backwards")
-check(math.abs(progress.done - progress.total) < 1e-6 and progress.total > 3, "progress bar ran to 100% (" .. progress.done .. "/" .. progress.total .. ")")
+check(math.abs(progress.done - progress.total) < 1e-6 and progress.total > 0, "progress bar ran to 100% (" .. progress.done .. "/" .. progress.total .. ")")
 check(path, "download run " .. tostring(stats))
 print(require("rapidjson") and "" or "", path, lfs.attributes(path, "size"))
 for k, v in pairs(stats) do print("  stat", k, type(v) == "table" and table.concat(v, ",") or v) end

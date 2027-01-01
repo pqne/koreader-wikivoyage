@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.1
+- Links to a place that does not exist in a page (the wiki has some, e.g. "clip joints" in Common scams) no longer end in "Invalid or external link": within a page they are plain text, into another page of the book they go to the start of that page.
+
 ## 0.10.0
 - Every edition now knows the kind of page (city, region, country, ...) through its English article: "Recommended for a city", "Districts" on the cover, the parent region and country pages and the travel topics also work in German, Spanish, French, Italian, Polish, Portuguese and Dutch.
 - The cover names the kind of page first: City · Districts · Go next · More in Małopolskie.

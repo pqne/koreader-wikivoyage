@@ -398,7 +398,7 @@ assert(b:add(mkpage("Frankfurt",
     .. '<figure typeof="mw:File/Thumb"><img src="//thumb/p.jpg" width="250" height="100"/></figure>',
     { sections = { { level = 1, number = "1", line = "Understand", anchor = "Understand" }, { level = 2, number = "1.1", line = "Districts", anchor = "Districts" }, { level = 3, number = "1.1.1", line = "Deep", anchor = "Deep" } } }),
     "Frankfurt"))
-assert(b:add(mkpage("Frankfurt/Altstadt", "<p><a href=\"/wiki/Frankfurt\">up</a></p>"), "Frankfurt/Altstadt"))
+assert(b:add(mkpage("Frankfurt/Altstadt", "<p><a href=\"/wiki/Frankfurt\">up</a> <a href=\"/wiki/Frankfurt#Nowhere\">gone</a> <a href=\"#Eat\">eat</a> <a href=\"#Clip_joint\">clip joints</a></p><h2 id=\"Eat\">Eat</h2>"), "Frankfurt/Altstadt"))
 eq(b:add(mkpage("Frankfurt", "<p>dup</p>"), "Frankfurt am Main"), false, "bundle rejects duplicate (redirect)")
 eq(b:resolve("Frankfurt am Main"), "p001.html", "bundle alias resolves")
 eq(b:resolve("Hesse"), nil, "bundle unknown title")
@@ -416,6 +416,10 @@ for _, shown in ipairs({ "https://example.org/a", "www.example.org", "Official w
 end
 has(Html.mark_external('<p><a href="mailto:x@y.z">mail</a> <a class="nolink">n</a></p>'), '<a href="mailto:x@y.z">mail</a> <a class="nolink">n</a>', "only http(s) links are marked")
 has(b.pages[2].body, '<a href="p001.html">up</a>', "bundle subpage links back")
+has(b.pages[2].body, '<a href="p001.html">gone</a>', "a jump to a missing place in another page goes to the start of that page")
+has(b.pages[2].body, '<a href="#Eat">eat</a>', "a jump within the page to a place that exists stays")
+has(b.pages[2].body, '<a class="nolink">clip joints</a>', "a jump within the page to a missing place becomes plain text")
+has(b.pages[1].body, '<a href="p002.html#Eat">Alt</a>', "a jump to a place that exists in another page stays")
 b.images[1].data = "PNGDATA"
 local files = Epub.build(b, { saved = "2026-12-30", title = "Frankfurt (Wikivoyage EN)" })
 local by_path = {}

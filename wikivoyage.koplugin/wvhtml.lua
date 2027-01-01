@@ -385,6 +385,34 @@ function Html.rewrite_links(html, ctx)
     end))
 end
 
+-- The ids of the elements of a page (the targets of "#..." links), decoded, as a set.
+function Html.ids(html)
+    local set = {}
+    for id in html:gmatch('%sid="([^"]+)"') do set[Html.decode_entities(id)] = true end
+    return set
+end
+
+-- Links to a place inside a page that does not exist there (the wiki has some: "Common scams" links "#Clip_joint", its
+-- heading is "Clip_joints"): an e-reader answers them with an error. A jump within the page becomes plain text, a jump
+-- into another page of the book goes to the start of that page. ids_of(file) returns the id set of a file of the book
+-- (own = the ids of this page).
+function Html.drop_missing_anchors(html, own, ids_of)
+    return (html:gsub("<a(%s[^>]*)>", function(attrs)
+        local href = attrs:match('%shref="([^"]*)"')
+        if not href then return nil end
+        local file, frag = href:match("^([^#:/]*)#(.+)$")
+        if not frag then return nil end
+        frag = Html.decode_entities(frag)
+        if file == "" then
+            if own[frag] then return nil end
+            return '<a class="nolink">'
+        end
+        local ids = ids_of(file)
+        if not ids or ids[frag] then return nil end
+        return (("<a" .. attrs .. ">"):gsub('(%shref=")[^"]*(")', "%1" .. file .. "%2", 1))
+    end))
+end
+
 -- Links that leave the book (any http(s) address) get a dashed underline, the text of an internal link (a page in the book)
 -- keeps the solid underline: what is internal and what needs the internet is visible at a glance.
 function Html.mark_external(html)

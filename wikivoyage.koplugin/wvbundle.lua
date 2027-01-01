@@ -84,6 +84,12 @@ function Bundle:finalize(opts)
         page.body = Html.mark_external(html)
         page.html = nil
     end
+    -- jumps to places that do not exist (after cleaning, which removes some elements with ids)
+    local ids = {}
+    for _, page in ipairs(self.pages) do ids[page.file] = Html.ids(page.body) end
+    for _, page in ipairs(self.pages) do
+        page.body = Html.drop_missing_anchors(page.body, ids[page.file], function(file) return ids[file] end)
+    end
 end
 
 -- The images beyond a limit: more than per_page distinct new photos on their page, or beyond the total (document order).
