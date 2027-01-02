@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+- The progress bar shares its length by expected time: a photo by its size at the chosen photo size, and pages and photos taken from the guide itself (a refresh) or from an earlier try count as next to nothing. The photo part no longer crawls after the pages raced through.
+- A download starts from the times the last one measured on this device, so the split between pages and photos fits from the start.
+- 100% only when the book is written: "Building EPUB" shows 99% or less, and the bar moves while the photos go into the book.
+
 ## 0.14.0
 - Fixed: large downloads (many photos at L or XL) could stop with "Download interrupted" without anyone tapping Cancel. Photos were kept in memory until the book was written, and when memory ran short the plugin took the failed start of a request for a cancel. Photos now go to disk as they arrive, and a request that cannot start is tried again or counted as a failed photo, while the download goes on.
 - A stopped download offers "Resume download" besides creating the book without the remaining photos.

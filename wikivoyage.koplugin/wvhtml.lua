@@ -481,6 +481,13 @@ end
 Html.PHOTO_WIDTH = 500 -- M, and the size of the photos in books made before there was a choice
 Html.PHOTO_WIDTHS = { s = 330, m = 500, l = 960, xl = 1280 } -- Wikimedia's standard widths that suit a book
 
+-- The usual size of a photo at these widths in KB (the average of Kraków's photos; other widths: by area from the 500 px one).
+local PHOTO_KB = { [330] = 35, [500] = 72, [960] = 233, [1280] = 384 }
+function Html.photo_kb(width)
+    width = width or Html.PHOTO_WIDTH
+    return PHOTO_KB[width] or PHOTO_KB[500] * (width / 500) ^ 2
+end
+
 -- The photo width that fits a screen this wide (in portrait, pixels): photos are shown at 80% of the text width, the text
 -- about 90% of the screen; the smallest standard width that is not enlarged by more than about a tenth, at most 1280.
 function Html.screen_photo_width(screen_width)

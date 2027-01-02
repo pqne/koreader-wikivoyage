@@ -448,9 +448,10 @@ function Wikivoyage:refreshGuides(paths)
             progress:show()
             local ok, result, stats = pcall(Download.refresh, path, {
                 progress = progress, tmp_dir = DataStorage:getDataDir() .. "/cache", current = self:bookSettings(),
-                screen_ratio = self:screenRatio(),
+                screen_ratio = self:screenRatio(), speeds = self.settings:readSetting("speeds"),
             })
             progress:close()
+            if ok and result then self:rememberSpeeds(stats) end
             Trapper:reset()
             if not ok then
                 logger.warn("wikivoyage: refresh failed:", result)
@@ -724,6 +725,14 @@ function Wikivoyage:download(page, groups, selection)
     end
 end
 
+-- What a download measured (time per page and per photo), so that the next one's progress bar starts from it.
+function Wikivoyage:rememberSpeeds(stats)
+    if type(stats) == "table" and type(stats.speeds) == "table" then
+        self.settings:saveSetting("speeds", stats.speeds)
+        self.settings:flush()
+    end
+end
+
 -- cache: what an earlier try already fetched (a retry only fetches what is missing).
 function Wikivoyage:runDownload(page, groups, cache, selection)
     local progress = Progress:new{ title = T(_("Downloading %1"), page.title) }
@@ -744,8 +753,10 @@ function Wikivoyage:runDownload(page, groups, cache, selection)
         progress = progress,
         cache = cache,
         selection = selection,
+        speeds = self.settings:readSetting("speeds"),
     })
     progress:close()
+    if ok and path then self:rememberSpeeds(stats) end
     self.current_progress = nil
     Trapper:reset()
     local retry = function()

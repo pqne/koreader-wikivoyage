@@ -29,8 +29,7 @@ make_commit() {
   local ref=$1 tag=$2 version=${2#v} meta notes
   meta=$(git show "$ref:wikivoyage.koplugin/_meta.lua" | sed -n 's/^ *version = "\([^"]*\)".*/\1/p')
   [ "$meta" = "$version" ] || { echo "$tag: _meta.lua says version $meta" >&2; exit 1; }
-  notes=$(git show "$ref:CHANGELOG.md" | awk -v v="$version" '$0 ~ "^## " v "( |$)" {on=1; next} /^## / {on=0} on')
-  [ -n "$(printf '%s' "$notes" | tr -d '[:space:]')" ] || { echo "$tag: no '## $version' section in CHANGELOG.md" >&2; exit 1; }
+  notes=$(git show "$ref:CHANGELOG.md" | scripts/release-notes.sh "$version" -) || { echo "$tag: no release notes" >&2; exit 1; }
   find "$pub" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
   git archive --format=tar "$ref" -- . "${excludes[@]}" | tar -x -C "$pub"
   git -C "$pub" add -A

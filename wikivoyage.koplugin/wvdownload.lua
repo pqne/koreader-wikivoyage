@@ -267,12 +267,31 @@ function TextProgress:resume() end
 function TextProgress:isCancelled() return false end
 function TextProgress:setLabel(text) return Trapper:info(text) end
 
--- The bar is measured in units of work: a page is 10, a photo 5 at first (half a page), and a page has 5.5 photos on average
--- (Kraków: 5.7). The number of photos is only known once the pages are in; the bar then takes the real number. How long a
--- photo takes compared with a page differs between devices and networks: the first photos are timed against the pages and
--- the rest of the bar is scaled to that (wvprogress keeps the bar moving forward). Processing, cover and EPUB take 1%
--- together: the cover starts at 99%.
-local PAGE_UNITS, PHOTO_UNITS, PHOTOS_PER_PAGE, NESTED_UNITS = 10, 5, 5.5, 14
+-- The bar is measured in expected time, a unit is about a tenth of a second: a page downloads in about a second (10), a
+-- photo in 0.3 s plus its size at 400 KB/s (Html.photo_kb), and what comes
+-- from the cache or from the old book (a refresh) costs next to nothing (CACHED_UNITS). A page has 5.5 photos on average
+-- (Kraków: 5.7); the number of photos and which of them are at hand is only known once the pages are in, the bar then
+-- takes the real numbers. How long a photo takes compared with a page differs between devices and networks: the first
+-- photos downloaded are timed against the pages downloaded and the rest of the bar is scaled to that (wvprogress keeps the
+-- bar moving forward). As that comes late (the pages have had their part of the bar by then), a download starts from the
+-- times the last one measured on this device (opts.speeds, stats.speeds). The cover and the EPUB come last; writing the EPUB
+-- grows with its photos.
+local PAGE_UNITS, PHOTOS_PER_PAGE, NESTED_UNITS, CACHED_UNITS = 10, 5.5, 14, 0.2
+local COVER_UNITS, BUILD_UNITS, BUILD_PHOTO_UNITS = 5, 5, 0.5
+local function photo_seconds_guess(width)
+    return 0.3 + Html.photo_kb(width) / 400
+end
+
+-- A photo in units (a page is PAGE_UNITS). speeds: { page_seconds, photo_seconds, photo_width } measured by the last
+-- download (the photo time is carried over to another width by the guess); without them a page takes a second.
+local function photo_units(width, speeds)
+    local page_s, photo_s = 1, photo_seconds_guess(width)
+    if type(speeds) == "table" and tonumber(speeds.page_seconds) and tonumber(speeds.photo_seconds) then
+        page_s = math.max(0.05, speeds.page_seconds)
+        photo_s = math.max(0.02, speeds.photo_seconds) * photo_s / photo_seconds_guess(tonumber(speeds.photo_width))
+    end
+    return PAGE_UNITS * photo_s / page_s
+end
 
 -- advance by units, remembering what has been used of the current step's share
 local function spend(job, units)
@@ -328,9 +347,10 @@ local function fetch_pages(job)
         -- the page itself is page 1 (it is already loaded): the count is the one of the menu ("49 pages")
         if not job.progress:setLabel(T(_("Page %1 / %2: %3"), i + 1, total + 1, title)) then return false end
         local g = job.group_of[title]
+        local units = job.cache.pages[title] and CACHED_UNITS or PAGE_UNITS
         if not add_page(job, title, g.label, g.kind == "parts" and "parts" or nil) then return false end
         if job.progress:isCancelled() then return false end
-        spend(job, PAGE_UNITS)
+        spend(job, units)
     end
     finish_share(job, job.shares.pages)
     return true
@@ -539,11 +559,16 @@ local function fetch_photos(job)
     for _k in pairs(job.left_out) do n_left_out = n_left_out + 1 end
     local n_fetch = #images - n_left_out
     take_book_photos(job)
-    -- the real number of photos replaces the guess
-    local unit = PHOTO_UNITS
-    progress:addTotal(n_fetch * unit - job.shares.photos)
-    job.shares.photos = n_fetch * unit
-    local fetched, photo_seconds, photos_timed, calibrated = 0, 0, 0, false
+    -- the real numbers replace the guess: the photos to download, the ones at hand, and the EPUB that holds them
+    local unit, n_net = photo_units(opts.photo_width, opts.speeds), 0
+    for _i, img in ipairs(images) do
+        if not job.left_out[img.path] and not stored_photo(job, img.src) then n_net = n_net + 1 end
+    end
+    local photos_total = n_net * unit + (n_fetch - n_net) * CACHED_UNITS
+    local build = BUILD_UNITS + n_fetch * BUILD_PHOTO_UNITS
+    progress:addTotal(photos_total - job.shares.photos + build - job.shares.build)
+    job.shares.photos, job.shares.build = photos_total, build
+    local fetched, calibrated = 0, false
     -- The user stopped the download at photo number `from`: resume it (that photo again), create the book without the
     -- photos not fetched yet, or cancel. Returns "resume" | "create" | "cancel"; closing the question resumes.
     local function stopped(from)
@@ -565,8 +590,8 @@ local function fetch_photos(job)
         local data, reason, cancelled = fetch_image(img.src, img.fallback, job.trap)
         release(job.trap)
         if not data then return nil, reason, cancelled end
-        photo_seconds = photo_seconds + (time.to_s(time.now()) - started)
-        photos_timed = photos_timed + 1
+        job.photo_seconds = job.photo_seconds + (time.to_s(time.now()) - started)
+        job.photos_timed = job.photos_timed + 1
         job.downloaded_images = job.downloaded_images + 1
         file = store_photo(job, data)
         if not file then return nil, "cannot write the photo" end
@@ -580,6 +605,7 @@ local function fetch_photos(job)
         if not job.left_out[img.path] then
             local answer = progress:setLabel(T(_("Photo %1 / %2"), fetched + 1, n_fetch)) and "go" or stopped(i)
             local file, reason, cancelled
+            local at_hand = stored_photo(job, img.src) ~= nil
             if answer == "go" or answer == "resume" then
                 file, reason, cancelled = fetch_one(img)
                 if not file and (cancelled or progress:isCancelled()) then
@@ -597,16 +623,17 @@ local function fetch_photos(job)
                     job.reasons[reason or "unknown"] = true
                 end
                 fetched = fetched + 1
-                spend(job, unit)
+                if not at_hand then n_net = n_net - 1 end
+                spend(job, at_hand and CACHED_UNITS or unit)
                 if fetched % 50 == 0 then
                     logger.info("wikivoyage: photo", fetched, "of", n_fetch, "- Lua memory", math.floor(collectgarbage("count") / 1024), "MB")
                 end
-                if not calibrated and photos_timed >= 4 and job.pages_timed >= 1 and job.page_seconds > 0 then
+                if not calibrated and job.photos_timed >= 4 and job.pages_timed >= 1 and job.page_seconds > 0 then
                     calibrated = true
-                    local ratio = (photo_seconds / photos_timed) / (job.page_seconds / job.pages_timed)
-                    local new_unit = PAGE_UNITS * math.max(0.15, math.min(2, ratio))
+                    local ratio = (job.photo_seconds / job.photos_timed) / (job.page_seconds / job.pages_timed)
+                    local new_unit = PAGE_UNITS * math.max(0.05, math.min(10, ratio))
                     logger.info("wikivoyage: a photo takes", string.format("%.2f", ratio), "times as long as a page; unit", new_unit)
-                    local delta = (n_fetch - fetched) * (new_unit - unit)
+                    local delta = n_net * (new_unit - unit)
                     progress:addTotal(delta)
                     job.shares.photos = job.shares.photos + delta
                     unit = new_unit
@@ -808,9 +835,20 @@ local function build_book(job)
     if not path then
         path = opts.dir .. "/" .. util.getSafeFilename(string.format("%s (Wikivoyage %s).epub", root.title, lang:upper()), opts.dir)
     end
-    local ok, err = Epub.write(files, path, require("ffi/archiver"))
+    -- the bar moves while the photos go into the EPUB (they are all files on disk, see store_photo; the screen is repainted
+    -- now and then: nothing else runs meanwhile)
+    local written, last_paint = 0, time.now()
+    local ok, err = Epub.write(files, path, require("ffi/archiver"), function(f)
+        if not f.source then return end
+        written = written + BUILD_PHOTO_UNITS
+        progress:advance(BUILD_PHOTO_UNITS)
+        if time.to_s(time.now() - last_paint) >= 1 then
+            last_paint = time.now()
+            UIManager:forceRePaint()
+        end
+    end)
     if not ok then return nil, err end
-    progress:advance(job.shares.build)
+    progress:advance(math.max(0, job.shares.build - written))
     progress:setLabel(_("Done"))
     return path
 end
@@ -821,7 +859,7 @@ end
 -- in book order; the label becomes a heading of the table of contents).
 -- opts: lang, dir, tmp_dir (scratch files; default dir), images (bool), photo_width (of the photos; default
 -- Html.PHOTO_WIDTH), cover_shape ("screen" | "classic", kept in the book),
--- cover_ratio, max_pages, max_photos_page,
+-- cover_ratio, max_pages, max_photos_page, speeds (what the last download measured, for the progress bar),
 -- max_photos_total, cache (what an earlier try fetched), progress (optional dialog, see wvprogress.lua), selection (how the
 -- pages were chosen: { recommended = true } | { kinds = set } | { titles = list }, stored for a refresh); for a refresh (see
 -- Download.refresh): path (the book to replace), answers (to the questions of the first download), built (what the book was
@@ -838,7 +876,7 @@ function Download.run(root, groups, opts)
         trap = opts.progress, -- the dialog doubles as the trap widget of the requests
         titles = {}, group_of = {}, group_order = {}, descs = {}, off_cover = {},
         failed_pages = {}, reasons = {}, failed_images = {}, left_out = {},
-        nested_added = 0, spent = 0, page_seconds = 0, pages_timed = 0,
+        nested_added = 0, spent = 0, page_seconds = 0, pages_timed = 0, photo_seconds = 0, photos_timed = 0,
         answers = {}, downloaded_images = 0,
     }
     -- a copy: finalizing frees page.html, but the page view (and a retry) still needs it
@@ -860,15 +898,22 @@ function Download.run(root, groups, opts)
         end
     end
 
-    local total = #job.titles
+    local total, cached = #job.titles, 0
+    for _i, title in ipairs(job.titles) do
+        if job.cache.pages[title] then cached = cached + 1 end
+    end
+    -- a refresh with the same photo size takes its photos from the old book
+    local built = type(opts.built) == "table" and type(opts.built.settings) == "table" and opts.built.settings or nil
+    local same_photos = job.cache.from_book and built and (built.photo_width or Html.PHOTO_WIDTH) == (opts.photo_width or Html.PHOTO_WIDTH)
+    local n_photos = opts.images and (total + 1) * PHOTOS_PER_PAGE or 0
     local shares = {
-        pages = total * PAGE_UNITS,
+        pages = (total - cached) * PAGE_UNITS + cached * CACHED_UNITS,
         nested = n_parts * NESTED_UNITS, -- looked for and, if the user agrees, fetched
         process = (total + 1) * 0.3,
-        photos = opts.images and (total + 1) * PHOTOS_PER_PAGE * PHOTO_UNITS or 0,
+        photos = n_photos * (same_photos and CACHED_UNITS or photo_units(opts.photo_width, opts.speeds)),
+        cover = COVER_UNITS,
+        build = BUILD_UNITS + n_photos * BUILD_PHOTO_UNITS,
     }
-    shares.cover = (shares.pages + shares.nested + shares.process + shares.photos) * 0.005
-    shares.build = shares.cover
     job.shares = shares
     job.progress:setTotal(shares.pages + shares.nested + shares.process + shares.photos + shares.cover + shares.build)
 
@@ -912,6 +957,11 @@ function Download.run(root, groups, opts)
         downloaded_images = job.downloaded_images,
         downloaded_pages = job.pages_timed,
         reasons = reasons,
+        -- for the next download's bar: only when enough pages and photos were downloaded to say something
+        speeds = job.pages_timed >= 3 and job.photos_timed >= 5 and {
+            page_seconds = job.page_seconds / job.pages_timed, photo_seconds = job.photo_seconds / job.photos_timed,
+            photo_width = opts.photo_width or Html.PHOTO_WIDTH,
+        } or nil,
     }
 end
 
@@ -972,7 +1022,7 @@ end
 -- Refreshes a saved guide: makes the book a new download with the same choice would make (the page's groups are sorted
 -- again, so a new district comes in), with the same answers and limits and without questions; pages whose revision did
 -- not change and photos the old book has are taken from it, the rest is downloaded. Replaces the old file.
--- opts: progress, tmp_dir, current (the start screen's settings: images, photo_width, max_pages, max_photos_page,
+-- opts: progress, tmp_dir, speeds (see Download.run), current (the start screen's settings: images, photo_width, max_pages, max_photos_page,
 -- max_photos_total, cover_shape), screen_ratio (for a cover that fits the screen). When the book's settings differ from the current ones the
 -- user chooses (Download.choose). Returns path, stats (with downloaded_pages, up_to_date) | nil, error | nil (cancelled).
 function Download.refresh(path, opts)
@@ -1041,7 +1091,7 @@ function Download.refresh(path, opts)
         cover_shape = used.cover_shape, cover_ratio = used.cover_shape == "screen" and opts.screen_ratio or nil,
         cache = cache, selection = selection, answers = answers,
         max_pages = used.max_pages or nil, max_photos_page = used.max_photos_page or nil, max_photos_total = used.max_photos_total or nil,
-        progress = opts.progress, built = data.built,
+        progress = opts.progress, built = data.built, speeds = opts.speeds,
     })
 end
 

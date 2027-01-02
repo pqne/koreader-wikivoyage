@@ -347,8 +347,8 @@ function Epub.build(bundle, opts)
 end
 
 -- Writes files ({ path, data | source = a file on disk, store }) to path through KOReader's ffi/archiver (passed in so
--- tests can substitute it).
-function Epub.write(files, path, Archiver)
+-- tests can substitute it). on_file(file), optional: called after each file is in (for a progress bar).
+function Epub.write(files, path, Archiver, on_file)
     local writer = Archiver.Writer:new{}
     -- a hidden name next to the book (a rename within the folder cannot fail halfway); removed again if anything goes wrong
     local tmp = path:gsub("([^/]*)$", ".%1.tmp")
@@ -373,6 +373,7 @@ function Epub.write(files, path, Archiver)
         end
         writer:setZipCompression(f.store and "store" or "deflate")
         writer:addFileFromMemory(f.path, data, mtime)
+        if on_file then on_file(f) end
     end
     writer:close()
     local ok, err = os.rename(tmp, path)

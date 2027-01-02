@@ -130,6 +130,29 @@ if images then
     Download.choose = real_choose
 end
 
+-- the bar starts from the times the last download measured: with slow photos the pages get less of it; a download that
+-- downloaded enough pages and photos reports its times for the next one
+if images then
+    local function photos_start(speeds)
+        local bar = require("wvprogress"):new{ title = "Speeds" }
+        local at
+        local real_label = bar.setLabel
+        bar.setLabel = function(self, text)
+            if not at and text:find("^Photo 1 /") then at = self:fraction() end
+            return real_label(self, text)
+        end
+        local _, stats = Download.run(root, groups, { lang = lang, dir = outdir, images = true, progress = bar, speeds = speeds,
+            cache = { pages = {}, images = {} } })
+        return at, stats
+    end
+    local fast_at, measured = photos_start({ page_seconds = 1, photo_seconds = 0.1, photo_width = 500 })
+    local slow_at = photos_start({ page_seconds = 1, photo_seconds = 3, photo_width = 500 })
+    check(fast_at and slow_at and slow_at < fast_at, string.format("the last download's times set the split: photos start at %d%% with fast photos, at %d%% with slow ones",
+        math.floor(fast_at * 100), math.floor(slow_at * 100)))
+    check(measured and type(measured.speeds) == "table" and measured.speeds.photo_width == 500 and measured.speeds.page_seconds >= 0
+        and measured.speeds.photo_seconds >= 0, "a download reports the times it measured for the next one")
+end
+
 -- the user stops the download at a photo: "resume" goes on with that photo, "create" makes the book without the rest
 if images then
     -- and while it runs the device counts as in use (what keeps auto-suspend and the Kindle's sleep timer waiting)
@@ -263,9 +286,29 @@ do
         end
         check(photo_widths() == "500", "a new download fetches 500 px photos by default")
         question = nil
-        Download.choose = function(text, options) question = text; return options[#options][2] end
-        local _, smaller = Download.refresh(path, { tmp_dir = outdir, current = { images = true, photo_width = 330, cover_shape = "screen" } })
+        Download.choose = function(text, options)
+            -- the settings question: the current ones; anything else (with a dialog, the parts of the parts are asked about): no
+            if not text:find("differ", 1, true) then return options[1][2] end
+            question = text
+            return options[#options][2]
+        end
+        -- and the bar: the pages come from the book (next to no time), so the photos to download get most of it; the EPUB
+        -- is written below 100%
+        local at_photos, at_epub, at_done
+        local bar = require("wvprogress"):new{ title = "Refreshing" } -- a new dialog, as for every download in the plugin
+        local real_label = bar.setLabel
+        bar.setLabel = function(self, text)
+            if text:find("^Photo 1 /") and not at_photos then at_photos = self:fraction() end
+            if text == "Building EPUB…" then at_epub = self:fraction() end
+            if text == "Done" then at_done = self:fraction() end
+            return real_label(self, text)
+        end
+        local _, smaller = Download.refresh(path, { tmp_dir = outdir, progress = bar,
+            current = { images = true, photo_width = 330, cover_shape = "screen" } })
         Download.choose = real_choose
+        check(at_photos and at_photos < 0.5 and at_epub and at_epub < 0.995 and at_done and at_done > 0.999,
+            string.format("progress of a refresh: photos start at %d%%, the EPUB at %d%%, done at 100%%",
+                math.floor((at_photos or 0) * 100), math.floor((at_epub or 0) * 100)))
         check(question and question:find("Photo size: 500 px → 330 px", 1, true) and smaller and smaller.downloaded_pages == 0
             and smaller.downloaded_images > 0 and photo_widths() == "330",
             "another photo size downloads the photos again in that size (" .. tostring(smaller and smaller.downloaded_images) .. " photos, "

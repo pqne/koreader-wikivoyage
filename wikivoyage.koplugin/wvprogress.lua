@@ -168,7 +168,8 @@ function Progress:setLabel(text)
     -- a new widget each time: TextWidget cuts a too long text with an ellipsis only when it is built
     self.label:free()
     self.label = TextWidget:new{
-        text = string.format("%d%%  ·  %s", math.floor(fraction(self) * 100 + 0.5), text),
+        -- rounded down: 100% only once everything is done
+        text = string.format("%d%%  ·  %s", math.floor(fraction(self) * 100 + 1e-9), text),
         face = Font:getFace("cfont", 22),
         max_width = self.inner,
     }

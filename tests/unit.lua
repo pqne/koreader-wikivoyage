@@ -157,6 +157,9 @@ end
 eq(table.concat({ Html.screen_photo_width(600), Html.screen_photo_width(758), Html.screen_photo_width(1236), Html.screen_photo_width(1860) }, " "),
     "500 500 960 1280", "screen_photo_width")
 eq(Html.PHOTO_WIDTHS.m, Html.PHOTO_WIDTH, "M is the width of books made before there was a choice")
+eq(table.concat({ Html.photo_kb(330), Html.photo_kb(500), Html.photo_kb(960), Html.photo_kb(1280), Html.photo_kb() }, " "), "35 72 233 384 72",
+    "photo sizes by width (measured)")
+eq(Html.photo_kb(1000), 288, "other widths by area from the 500 px size")
 local tall = Html.collect_images('<img src="//x/t.jpg" width="250" height="500"/>', "en", { add = function() return "images/t.jpg" end })
 has(tall, 'style="width: 68%"', "very tall photos are narrowed so their caption stays on the page")
 local medium = Html.collect_images('<img src="//x/t.jpg" width="333" height="500"/>', "en", { add = function() return "images/t.jpg" end })
@@ -476,9 +479,16 @@ do
     local book = os.tmpname()
     local tmp = book:gsub("([^/]*)$", ".%1.tmp") -- what the writer would have made
     do local fh = io.open(tmp, "wb"); fh:close() end
-    local ok = Epub.write(files, book, Fake)
+    local reported = {}
+    local ok = Epub.write(files, book, Fake, function(f) reported[#reported + 1] = f end)
     os.remove(book)
     eq(ok and written["OEBPS/images/img00001.jpg"], "PNGDATA", "Epub.write reads a photo from its file")
+    local same_order = #reported == #files
+    for i, fl in ipairs(files) do same_order = same_order and reported[i] == fl end
+    eq(same_order, true, "Epub.write reports every file once, in order, with its table (for the progress bar)")
+    do local fh = io.open(tmp, "wb"); fh:close() end
+    eq(Epub.write(files, book, Fake), true, "Epub.write works without a callback")
+    os.remove(book)
 end
 os.remove(photo_file)
 for _, name in ipairs({ "META-INF/container.xml", "OEBPS/content.opf", "OEBPS/toc.ncx", "OEBPS/index.html", "OEBPS/p001.html", "OEBPS/p002.html", "OEBPS/stylesheet.css", "OEBPS/images/img00001.jpg" }) do
